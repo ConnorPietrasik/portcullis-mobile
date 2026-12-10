@@ -12,7 +12,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - Write for a reader who has the file but not the conversation that produced it. Anything that only makes sense to someone who was here gets deleted.
 - Comments / docs must be terse and only where really needed.
 - Avoid restating code, mentioning history, or guarding against anything that isn't extremely likely to occur.
-- State the rule, not the argument for it. A rejected alternative is worth keeping only if a future reader would otherwise propose it.
+- State the rule, not the argument for it. A rejected alternative is worth keeping only if a future reader would otherwise "fix" it.
 - Closing an open question means replacing it with the answer, not appending what you tried, what came back, or what you ruled out on the way.
 
 ## Definition of Done

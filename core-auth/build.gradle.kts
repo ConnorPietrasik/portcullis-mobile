@@ -22,3 +22,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    api(libs.okhttp)
+    // The unlock flow is part of :core-auth's surface, so it is exposed rather than hidden.
+    api(libs.androidx.biometric)
+
+    testImplementation(libs.json)
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.mockwebserver3)
+    testImplementation(libs.mockwebserver3.junit5)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}

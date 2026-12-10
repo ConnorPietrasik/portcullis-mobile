@@ -3,4 +3,10 @@
     <string name="app_name">Portcullis</string>
     <string name="allow">Allow</string>
     <string name="local_network_rationale">To fix NAT stuff</string>
+    <string name="unlock">Unlock</string>
+    <string name="unlock_subtitle">Unlock your stored session</string>
+    <string name="store_test_session">Store test session</string>
+    <string name="forget">Forget</string>
+    <string name="availability">Biometrics: %1$s</string>
+    <string name="session_state">Session: %1$s</string>
 </resources>

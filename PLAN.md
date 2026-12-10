@@ -130,7 +130,7 @@ The target device is a Galaxy S24+ (`e2q`), Android 17, OneUI 9, patch 2026-11-0
 
 Builds run from this dev container, which has direct LAN access (10.0.0.11/24, `br0`) and can ARP neighbours, so wireless `adb pair` / `adb connect` work unrooted. `dev/device.sh` covers install, logcat, screencap, tap and instrumented tests — see README.md.
 
-No emulator, because most of this is JVM-testable: the `Dns` override, the reachability probe, and everything else in `:core-*`. What genuinely needs the phone is Keystore / `EncryptedSharedPreferences` and biometrics, notifications for the background service, real DNS on real WiFi, and judging whether the first-run Authelia TOTP and biometric setup look right.
+No emulator, because most of this is JVM-testable: the `Dns` override, the reachability probe, and everything else in `:core-*`. What genuinely needs the phone is Keystore-backed secrets and biometrics, notifications for the background service, real DNS on real WiFi, and judging whether the first-run Authelia TOTP and biometric setup look right.
 
 Gotchas:
 
@@ -227,6 +227,43 @@ POST /api/logout                  (no body)                                  -> 
 - 401 means the password was wrong, a wrong code is a 403. The 403 body reuses Authelia’s generic “please retry later” string, so don’t read it as rate limiting.
 - `X-Requested-With: XMLHttpRequest` is what turns a 302 into the 401 that `:core-auth` can act on.
 - `GET /api/state` returns 200 with `authentication_level: 0` for anonymous callers, so a 200 is not proof of a session.
+- An empty `targetURL` is accepted; the app never follows a redirect, so there is nothing to target.
+
+### The stored session
+
+The vault holds one thing: the `authelia_session` cookie, encrypted with a Keystore AES-GCM key and
+written to `noBackupFilesDir`. `EncryptedSharedPreferences` is not an option — Jetpack Security
+deprecated every API in 1.1.0 and that is its final release.
+
+A Keystore key does not survive a restore, so an undecryptable blob means "signed out", not a crash.
+
+Two Keystore facts the code depends on:
+
+- It rejects a caller-supplied IV (`Caller-provided IV not permitted`), so let the provider choose
+  one on encrypt and read it back with `Cipher.getIV()`.
+- `Cookie.expiresAt` is milliseconds, not seconds.
+
+### Biometric gating needs both key flags
+
+`setUserAuthenticationRequired(true)` and `setUserAuthenticationParameters(timeout, types)` are not
+redundant: the parameters say *how* a key authenticates and authorize nothing on their own. A vault
+that sets only the parameters stores the session ungated, and a test that only checks a round trip
+still passes — assert that the gated vault refuses instead.
+
+Saving is a key operation like loading, so `save()` fails the same way when the window is shut.
+The window is 300s from the last authentication, so one prompt covers an episode including the
+login's save; prompting separately at save time was rejected as annoying, and the cost is that a
+phone picked up while unlocked stays readable for five minutes.
+
+`Locked` and `Absent` stay distinct: reporting a locked session as absent costs a password and TOTP
+when a fingerprint would have been enough.
+
+### Unlocking
+
+`androidx.biometric:biometric:1.4.0` (stable December 2026) exposes
+`registerForAuthenticationResult()` against `ComponentActivity`, so no `FragmentActivity` conversion
+is needed. It is built on the Activity Result API, so the launcher is registered while the activity
+is created and launched later.
 
 ## Phased approach
 
@@ -234,7 +271,7 @@ Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before
 
 - [x] 0. Prove out the toolchain and wireless adb loop
 - [x] 1. `:core-network` (mostly JVM unit tests)
-- [ ] 2. `:core-auth` (first phase that needs the device)
+- [x] 2. `:core-auth` — client, cookie jar, vault and unlock prompt, verified on the phone
 - [ ] 3. Simple read-only overview screen
 - [ ] 4. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
 - [ ] 5. Servitor UI and background service
