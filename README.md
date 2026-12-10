@@ -39,14 +39,17 @@ dev/device.sh logcat [grep-pattern]
 dev/device.sh shell <cmd...>
 dev/device.sh tap <x> <y>                 # touch the screen at the given x,y
 dev/device.sh screencap [out.png]         # write a png under dev/.out/ (gitignored), and show the path - open it or read it with an agent
+dev/device.sh test [class]                # instrumented tests; grants the LAN permission first
 ```
+
+`test` does not use `connectedDebugAndroidTest`: that uninstalls the app when it finishes, and with it the `ACCESS_LOCAL_NETWORK` grant the LAN probe needs.
 Wireless debugging is off after every reboot and both ports change each time the dialog opens, so after a reboot: `status`, `pair`, `connect`.
 
 ### dev/doctor.sh
 Ensures the toolchain in `$DEVKIT` matches what is pinned, and that the pinned versions are consistent between `dev/toolchain.env`, `gradle/wrapper/gradle-wrapper.properties` and `gradle/libs.versions.toml`. Not called by the other scripts (yet), but exits nonzero if there is a problem.
 
 ### dev/env.sh
-Sourced by the other dev/ scripts, this is how JAVA_HOME, ANDROID_HOME and GRADLE_USER_HOME are made available to the environment - and why local.properties is never committed.
+Sourced by the other dev/ scripts, this is how JAVA_HOME, ANDROID_HOME and GRADLE_USER_HOME are made available to the environment - and why local.properties is never committed. It also symlinks `$HOME/.android` into `$DEVKIT`: the container's `$HOME` is ephemeral, so without that the phone would need re-pairing in every new container.
 
 ## The app
 The Android app builds to `top.pietrasik.portcullis.dev` (so it doesn't overwrite a prod app on the phone), and supports API 37+, compiled against 37.1. We only test on a Galaxy S24+, Android 17 & OneUI 9.

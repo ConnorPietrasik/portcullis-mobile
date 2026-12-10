@@ -27,5 +27,7 @@ dependencies {
     api(libs.okhttp)
 
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.mockwebserver3)
+    testImplementation(libs.mockwebserver3.junit5)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

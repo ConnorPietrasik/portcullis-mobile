@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Portcullis</string>
+    <string name="allow">Allow</string>
+    <string name="local_network_rationale">To fix NAT stuff</string>
 </resources>

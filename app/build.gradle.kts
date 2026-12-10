@@ -1,3 +1,5 @@
+import com.android.build.api.variant.BuildConfigField
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -32,6 +34,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildToolsVersion = libs.versions.buildTools.get()
@@ -56,4 +59,18 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+}
+
+// The LAN address is product knowledge, so it is injected here rather than in :core-*.
+androidComponents {
+    onVariants {
+        it.buildConfigFields?.put(
+            "LAN_SERVER_IP",
+            BuildConfigField(
+                type = "String",
+                value = "\"${providers.environmentVariable("PANEL_SERVER_IP").orElse("10.0.0.187").get()}\"",
+                comment = "LAN address the DNS override points at",
+            ),
+        )
+    }
 }

@@ -2,8 +2,8 @@
 # Wireless adb to the target phone.
 #
 #   dev/device.sh status                      what adb can see right now
-#   dev/device.sh pair <ip:port> <code>       once per phone reboot
-#   dev/device.sh connect [ip:port]           connect; no arg = the only advertised device
+#   dev/device.sh pair <ip:port> <code>       once ever; env.sh keeps the key
+#   dev/device.sh connect [ip:port]           connect; no arg = mDNS, then last known
 #   dev/device.sh info                        model and SDK properties of the phone
 #   dev/device.sh install [apk]               build (unless NO_BUILD=1), then install -r
 #   dev/device.sh run                         install then launch
@@ -12,9 +12,11 @@
 #   dev/device.sh shell <cmd...>
 #   dev/device.sh tap <x> <y>
 #   dev/device.sh screencap [out.png]         writes dev/.out/, prints the path
+#   dev/device.sh test [class]                instrumented tests, keeping the permission grant
 #
-# Wireless debugging is off after every reboot and both ports change each time the
-# dialog opens, so after a reboot: status, pair, connect.
+# The connect port changes whenever the wireless debugging dialog is reopened.
+# `device.sh` remembers the last one that worked and falls back to it when mDNS
+# sees nothing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +25,15 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PKG="${PKG:-top.pietrasik.portcullis.dev}"
 OUT="$HERE/.out"
+LAST="$ANDROID_STATE/last-device"
+
+# `adb connect` exits 0 even when it fails, so success means the serial shows up.
+connect_to() {
+  adb connect "$1" >/dev/null 2>&1 || true
+  adb devices | awk 'NR>1 && $2=="device"{print $1}' | grep -qx "$1" || {
+    echo "could not connect to $1" >&2; return 1; }
+  printf '%s\n' "$1" >"$LAST"
+}
 
 command -v adb >/dev/null || { echo "adb not on PATH — run dev/bootstrap.sh first" >&2; exit 1; }
 
@@ -64,6 +75,7 @@ case "$cmd" in
     echo "mDNS. The connect port is the host:port here; the pairing port is only on"
     echo "the phone, under Developer options > Wireless debugging > Pair device."
     adb mdns services 2>/dev/null | sed -n '3,20p' || true
+    [[ -s $LAST ]] && echo && echo "remembered: $(<"$LAST")"
     ;;
 
   pair)
@@ -81,13 +93,20 @@ case "$cmd" in
         echo "  FORCE=1 dev/device.sh connect $1    (if you really want the TCP one)" >&2
         exit 1
       fi
-      adb connect "$1"
+      connect_to "$1"
     else
       mapfile -t found < <(adb mdns services 2>/dev/null |
         grep -oE '[0-9]+(\.[0-9]+){3}:[0-9]+' | sort -u)
-      [[ ${#found[@]} -ge 1 ]] || { echo "no advertising device; is wireless debugging on?" >&2; exit 1; }
-      [[ ${#found[@]} -eq 1 ]] || { echo "ambiguous, candidates: ${found[*]}" >&2; exit 1; }
-      adb connect "${found[0]}"
+      target=""
+      if (( ${#found[@]} == 1 )); then
+        target="${found[0]}"
+      elif [[ -s $LAST ]]; then
+        target="$(<"$LAST")"
+      else
+        echo "no advertising device and nothing remembered; is wireless debugging on?" >&2
+        exit 1
+      fi
+      connect_to "$target"
     fi
     adb devices -l
     ;;
@@ -147,6 +166,22 @@ case "$cmd" in
     # -p is required: without it adb's newline mangling corrupts the PNG.
     "${ADB[@]}" exec-out screencap -p >"$file"
     echo "$file"
+    ;;
+
+  test)
+    need_device
+    "$HERE/build.sh" :app:assembleDebug :app:assembleDebugAndroidTest >&2
+    "${ADB[@]}" install -r "$HERE/../app/build/outputs/apk/debug/app-debug.apk"
+    "${ADB[@]}" install -r "$HERE/../app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    # Not connectedDebugAndroidTest: it uninstalls when it finishes, taking the
+    # grant with it, and an ungranted LAN probe is a timeout rather than an answer.
+    "${ADB[@]}" shell pm grant "$PKG" android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null || true
+    runner="$PKG.test/androidx.test.runner.AndroidJUnitRunner"
+    if [[ $# -ge 1 ]]; then
+      "${ADB[@]}" shell am instrument -w -e class "$1" "$runner"
+    else
+      "${ADB[@]}" shell am instrument -w "$runner"
+    fi
     ;;
 
   *)

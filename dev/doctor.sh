@@ -56,7 +56,7 @@ if command -v adb >/dev/null; then
   if connected="$(adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{print $1}' | tr '\n' ' ')" && [[ -n $connected ]]; then
     ok "adb sees $connected"
   else
-    printf -- '--   no device; wireless debugging is off after every reboot\n'
+    printf -- '--   no device connected; dev/device.sh connect\n'
   fi
 fi
 

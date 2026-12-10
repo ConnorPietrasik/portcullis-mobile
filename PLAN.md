@@ -132,10 +132,10 @@ Builds run from this dev container, which has direct LAN access (10.0.0.11/24, `
 
 No emulator, because most of this is JVM-testable: the `Dns` override, the reachability probe, and everything else in `:core-*`. What genuinely needs the phone is Keystore / `EncryptedSharedPreferences` and biometrics, notifications for the background service, real DNS on real WiFi, and judging whether the first-run Authelia TOTP and biometric setup look right.
 
-Four gotchas that outlive a reboot or a re-pairing:
+Gotchas:
 
-- Wireless debugging is off after every reboot, and the pairing code is only on the phone's screen. mDNS advertises the port; the code is not in it.
-- An explicit `adb connect` plus the phone's mDNS advertisement are two transports for one phone. `device.sh` resolves a serial and prefers mDNS, which follows the phone when its port changes.
+- adb's identity key lives in `$HOME/.android`, which is on the container's ephemeral overlay; `/dockerx` is the host disk. `dev/env.sh` symlinks it into `$DEVKIT`, so pairing the phone once is enough. Without that link every new container is a stranger and needs a fresh code from the phone's screen.
+- An explicit `adb connect` plus the phone's mDNS advertisement are two transports for one phone. `device.sh` resolves a serial and prefers mDNS, falling back to the last endpoint that worked.
 - `connectedDebugAndroidTest` uninstalls the app when it finishes.
 - `dev/device.sh install` always builds. Guessing whether the APK on disk is stale installs last week's code.
 
@@ -183,6 +183,8 @@ The structural fix: FastAPI already exposes an OpenAPI schema at runtime but we 
 
 Every routed hostname is `*.pietrasik.top` or the bare domain, so the override is a suffix match: anything ending `.pietrasik.top` resolves to the LAN address when the probe says home, everything else goes to system DNS. No list to bake, fetch or keep in sync, and a new subdomain works with no client change.
 
+Public DNS never returns the LAN address — `*.pietrasik.top` CNAMEs to the apex, which is the WAN address — so system DNS yields the public address on every network and the override is never redundant at home. (The dev container resolves `10.0.0.187` only because `tools/panel-hosts.sh` pins its `/etc/hosts`, so it cannot answer this.)
+
 It is the client encoding the server’s own rule — `access_control` ends in `*.pietrasik.top → two_factor`, and a new subdomain is private-by-default. `portcullis/compose/traefik/dynamic/*.yml` is still the truth about what is routed (`auth. llm. panel. search. searx. servitor. tp2. tp2-1. tp2-2. tp4. writer. www`), and `portcullis/tools/panel-hosts.sh` still pins `/etc/hosts` from a checkout because the router won’t hairpin NAT — but neither constrains the app.
 
 ### LAN resolution: probe, don’t identify
@@ -191,44 +193,50 @@ No VPN. The in-app DNS override is the whole mechanism, so the only real questio
 
 Don’t try to determine *am I on the home network*. Determine *can I reach the server at its LAN address*. Only the second one matters, and it is the one we can actually test.
 
-**Layer 1 — probe on network change.** On `NetworkCallback.onAvailable`, probe the LAN IP asynchronously with a ~1.5s timeout and cache the verdict against that `Network`. Requests use the override iff the cache says yes for the current network.
-
-Why not SSID or subnet matching: SSID needs `NEARBY_WIFI_DEVICES` on Android 12+ (a permission otherwise never needed), and subnet matching hardcodes `10.0.0.0/24` and fails *closed* when the router changes — it just silently stops working. A probe also distinguishes “server is down” from “not home”, which neither alternative can.
+**Layer 1 — probe on network change, and probe first.** On `NetworkCallback.onAvailable`, probe the LAN IP asynchronously with a ~1.5s timeout and cache the verdict against that `Network`. Requests use the override iff the cache says yes for the current network.
 
 The probe is a bare TCP connect to `10.0.0.187:443` and nothing more. It does not need to verify *which* machine answered, because that address is a static lease set in the router — the thing at that IP is always the server. A successful connect also happens to mean Traefik's listener is up, which is the other thing worth knowing.
 
-**Layer 2 — optimistic, retry once.** Use normal DNS first. If the connect fails in a hairpin shape (TCP timeout, no route), retry once with the override. This covers the cold-start race where the probe hasn’t returned. A TLS error or a 5xx means we reached something and it is a different problem — do not retry.
+**`ACCESS_LOCAL_NETWORK` gates the probe.** Android 17 blocks local network TCP for anything targeting SDK 37, behind a runtime permission in the Nearby devices group. It applies to every networking API, OkHttp included, and a blocked connect surfaces as a **timeout** — the same shape as a dead server. Without the permission the probe therefore always answers “not home”, and the app still works off-home, so the failure only shows up at home and looks like a wrong diagnosis rather than a missing grant. Check the permission before believing a negative verdict; ask for it on first run with a rationale, since Android 17's reset-counter strategy allows a re-prompt once the app has explained itself.
+
+**Layer 2 — cold start waits for the probe.** Requests made before the probe returns wait for it, bounded by the same ~1.5s. Going to the public address first would cost a TCP timeout at home to learn what the probe already knows.
+
+A TLS error or a 5xx means we reached something — never read those as “not home”.
 
 **Layer 3 — manual.** Auto / LAN-only / Public-only, showing the current verdict and the IP it settled on, so a wrong decision is visible without attaching logcat.
 
 Do not copy `tools/panel-hosts.sh` — it pins unconditionally because the machines it configures are permanently on the LAN. The phone moves. Keep this as “prefer the LAN address when reachable”, never a permanent map. Read the LAN IP from `PANEL_SERVER_IP` rather than hardcoding it — that is the env var `portcullis/tools/panel-hosts.sh:48` already uses, with `10.0.0.187` as its fallback default. That address is a static lease in the router, so it does not drift.
 
+An APK has no environment, so `:app` injects it: `buildFeatures { buildConfig = true }` plus `androidComponents.onVariants { variant.buildConfigFields.put(...) }`, from `providers.environmentVariable("PANEL_SERVER_IP").orElse("10.0.0.187")`. It belongs in `:app` rather than `:core-network` because the address is product knowledge, and `:core-*` must not have any.
 
-### The Authelia login flow is uninvestigated
 
-This is the biggest unknown in the plan, and it is not covered anywhere above because it has not been looked at.
+### The Authelia login flow
 
-What little is known: `compose/authelia/configuration.yml` configures `totp`, and there is no `identity_providers:` section — so this looks like Authelia’s built-in portal (a JS app at `auth.pietrasik.top`) rather than an OIDC flow. Driving that from OkHttp means handling its CSRF token, the two-step password→TOTP exchange, and the cookie jar by hand. Doable, but fiddly.
+Two JSON POSTs and a cookie jar; no WebView. Verified against the live portal 2026-12-10.
 
-The open question for `:core-auth`: can that flow be driven from an HTTP client at all, or does the one-time login want a WebView — log in, lift the session cookie, hand it to OkHttp? If it is the latter, that is a narrow exception to the no-WebView rule rather than a reversal of it, and this plan should be updated instead of the rule being silently dropped.
+```
+POST /api/firstfactor       {username, password, targetURL, keepMeLoggedIn}  -> 200  level 1
+POST /api/secondfactor/totp {token}                                          -> 200  level 2
+POST /api/logout                  (no body)                                  -> 200
+```
 
-Whichever way that lands, every request should send `X-Requested-With: XMLHttpRequest`. Authelia redirects only top-level navigations into portal HTML and 401s everything else with a `Location` header, and the 401 is the only shape `:core-auth` can act on.
-
-Sessions are 30d, or 90d with remember-me checked (`portcullis/compose/authelia/configuration.yml`). `expiration` is the only timer that bounds one — activity resets `inactivity` but never extends `expiration`, and the app never signs in at the portal — so `:core-auth` should tick remember-me at login.
-
-One thing left for the spike: Authelia tracks latest and recently split the session into separate portal and `_authz` cookies plus a CSRF token. Read the real `Set-Cookie` names off a live login rather than assuming one session cookie.
-
-Worth settling before Phase 1 ends, because Phase 2 is the first phase that needs the device.
+- Both calls are required. The password alone leaves `authentication_level: 1`, which Traefik’s `two_factor` policy rejects.
+- The TOTP call regenerates the session cookie; the second `Set-Cookie` replaces the first.
+- One cookie throughout: `authelia_session`, `domain=pietrasik.top; path=/; HttpOnly; secure; SameSite=Lax`. No CSRF token is needed on this path.
+- `keepMeLoggedIn: true` is what buys the 90d cookie; without it, 30d.
+- 401 means the password was wrong, a wrong code is a 403. The 403 body reuses Authelia’s generic “please retry later” string, so don’t read it as rate limiting.
+- `X-Requested-With: XMLHttpRequest` is what turns a 302 into the 401 that `:core-auth` can act on.
+- `GET /api/state` returns 200 with `authentication_level: 0` for anonymous callers, so a 200 is not proof of a session.
 
 ## Phased approach
 
 Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before phase 1.
 
-0. Prove out the toolchain and wireless adb loop — done
-1. `:core-network` (mostly JVM unit tests)
-2. `:core-auth` (first phase that needs the device)
-3. Simple read-only overview screen
-4. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
-5. Servitor UI and background service
-6. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
-7. Armarium
+- [x] 0. Prove out the toolchain and wireless adb loop
+- [x] 1. `:core-network` (mostly JVM unit tests)
+- [ ] 2. `:core-auth` (first phase that needs the device)
+- [ ] 3. Simple read-only overview screen
+- [ ] 4. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
+- [ ] 5. Servitor UI and background service
+- [ ] 6. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
+- [ ] 7. Armarium
