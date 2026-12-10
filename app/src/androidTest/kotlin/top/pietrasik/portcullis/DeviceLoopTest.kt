@@ -7,7 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 // Proves instrumented tests reach the device over the same Wi-Fi adb connection as
-// everything else — the path phase 3's Keystore and biometric work needs.
+// everything else — the path phase 2's Keystore and biometric work needs.
 @RunWith(AndroidJUnit4::class)
 class DeviceLoopTest {
 

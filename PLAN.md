@@ -34,17 +34,13 @@ This is a work in progress, self-hosted, novel scraping and translation site. Th
 
 All of Portcullis, Servitor, Armarium etc have the same reverse proxy shape. So we can have Authelia session management and credential vaulting and LAN DNS resolution override in one place. The client never holds a service edge key — Traefik injects those, so the only credential the vault needs is the Authelia session.
 
-Packaging the three services into one app creates no privilege problem, because authorization is enforced at the edge rather than client-side — a non-admin hitting a privileged section gets a 403 from Traefik regardless.
-
-One app doesn’t introduce a crash blast radius because the “different services” are navigation and not processes.
-
-The reasons that normally apply for a consumer app per service don’t apply here (one household, sideloaded, UI is on the server side so we release when servers deploy).
+Packaging them together creates no privilege problem — authorization is enforced at the edge, so a non-admin hitting a privileged section gets a 403 from Traefik regardless — and no crash blast radius, because the “different services” are navigation, not processes. The usual reasons for one app per service don’t apply: one household, sideloaded, and the UI ships on the server so we release when the servers deploy.
 
 ### Gradle modules so we can split later
 
 ```
 :app              shell, nav, DI — the only thing that builds an APK
-:core-network     OkHttp client + custom Dns override, home/subnet detection
+:core-network     OkHttp client + custom Dns override, LAN reachability probe
 :core-auth        Authelia login flow, session persistence, biometric unlock
 :core-ui          theme, nav scaffold, offline/error screens
 :feature-*        one module per service surface
@@ -93,25 +89,11 @@ Recommendation: evaluate vernacular-vnc first, otherwise write the minimal decod
 
 ### Dev builds have a different Android application ID
 
-This results in `top.pietrasik.<app>.dev` for debug builds. It’s a fully separate package (sandbox), so we can install it alongside other builds and uninstalling it can’t touch the other builds.
+Debug builds get `top.pietrasik.portcullis.dev`. It’s a separate package (sandbox), so it installs alongside other builds and uninstalling it can’t touch them.
 
-### Toolchain installed to `/dockerx/devkit`, referenced by env variables
+### Toolchain versions
 
-`/dockerx` is a real ext4 mount on its own NVMe drive, whereas the container home directory is an ephemeral overlay.
-
-```
-/dockerx/devkit/              # per-machine, not a git repo
-    jdk/  gradle/  android-sdk/
-    gradle-home/              # GRADLE_USER_HOME
-
-/dockerx/portcullis-mobile/   # the repo
-    dev/                      # helper scripts (committed)
-    app/  core-network/  core-auth/  core-ui/  feature-portcullis/  ...
-```
-
-`ANDROID_HOME` and `GRADLE_USER_HOME` point at `/dockerx/devkit`. Since the Android Gradle Plugin reads `ANDROID_HOME`, we can avoid committing `local.properties`.
-
-Versions, pinned in `dev/toolchain.env`, checked 2026-12-10:
+Installed to `/dockerx/devkit`, outside the repo — README.md covers the layout and why. Pinned in `dev/toolchain.env`, with `dev/doctor.sh` checking those pins against the Gradle wrapper and the version catalog. Checked 2026-12-10:
 
 | | | |
 |---|---|---|
@@ -138,46 +120,24 @@ compileSdk {
 
 Plain `compileSdk = 37` means 37.0 and fails `checkDebugAarMetadata`. The phone is on 37.0; lint fails the build on any 37.1-only API, which is what the Definition of Done already requires.
 
+`sdkmanager` is deprecated in favour of a new `android` CLI; bootstrap keeps the old one because it works.
+
 ### SDK floor is the device, not a compromise
 
-`minSdk = targetSdk = 37`, `compileSdk = 37.1`.
+The target device is a Galaxy S24+ (`e2q`), Android 17, OneUI 9, patch 2026-11-05, `sdk_full` 37.0 — so the floor is API 37 and nothing older installs. For a single-device sideloaded app that removes a lot of work: no `Build.VERSION.SDK_INT` branches, no legacy biometric fallbacks or storage paths, and foreground service rules are the current ones rather than the current ones plus three historical variants.
 
-The target device is a Galaxy S24+ on Android 17 (see AGENTS.md), so the floor is API 37 and nothing older will install. This is a deliberate choice for a single-device sideloaded app and it removes a lot of work: no `Build.VERSION.SDK_INT` branches anywhere, no legacy biometric fallbacks, no legacy storage paths, and foreground service rules are just the current ones rather than the current ones plus three historical variants.
+### Development loop, and why no emulator
 
-Rationale: if we’d need to re-download it then it doesn’t belong in the repo; if we’d need it on a fresh checkout it does. JDK, Gradle and the Android SDK are 3-4GB of third-party binaries which we’d want to share between all Android projects we write in the future. Helper scripts encode knowledge of this project.
+Builds run from this dev container, which has direct LAN access (10.0.0.11/24, `br0`) and can ARP neighbours, so wireless `adb pair` / `adb connect` work unrooted. `dev/device.sh` covers install, logcat, screencap, tap and instrumented tests — see README.md.
 
-We deliberately put this next to and not inside the repo as that’s this codebase’s convention (`.venv/` etc). But those are derived from something committed to the repo and project specific whereas a JDK is not. Also `GRADLE_USER_HOME` is for being shared between projects.
+No emulator, because most of this is JVM-testable: the `Dns` override, the reachability probe, and everything else in `:core-*`. What genuinely needs the phone is Keystore / `EncryptedSharedPreferences` and biometrics, notifications for the background service, real DNS on real WiFi, and judging whether the first-run Authelia TOTP and biometric setup look right.
 
-### Development loop
+Four gotchas that outlive a reboot or a re-pairing:
 
-The Android build will be run from this dev container. The dev container has direct access to our LAN (10.0.0.11/24, `br0`) and can ARP neighbours, so `adb pair` and `adb connect <phone-ip>:<port>` should just work.
-
-Loop:
-
-1. Build debug APK with Gradle in the container
-2. `adb install -r` to phone over wireless adb
-3. Phone is display; `adb logcat`, `adb dumpsys`, `adb am instrument` through the same TCP connection
-4. `adb exec-out screencap -p > screen.png` (an image the agent can read)
-5. `adb shell input tap x y` (works without root)
-
-We need to enter Authelia TOTP on the first run and do biometrics and judge whether it looks right.
-
-Known papercut: wireless debugging toggle is disabled on every reboot.
-
-### No emulator
-
-Most of what we need to do can be tested with JVM unit tests:
-
-- Custom `okhttp3.Dns` override and home network detection
-- Authelia request flow, home-network detection and anything else in `:core-*`
-
-The things we need the physical device for:
-
-- Keystore / `EncryptedSharedPreferences` and biometrics
-- Notifications for the background service
-- Real DNS resolution on real WiFi
-
-Also it’s worth noting that we don’t need root to do this. `adb` runs fine unrooted.
+- Wireless debugging is off after every reboot, and the pairing code is only on the phone's screen. mDNS advertises the port; the code is not in it.
+- An explicit `adb connect` plus the phone's mDNS advertisement are two transports for one phone. `device.sh` resolves a serial and prefers mDNS, which follows the phone when its port changes.
+- `connectedDebugAndroidTest` uninstalls the app when it finishes.
+- `dev/device.sh install` always builds. Guessing whether the APK on disk is stale installs last week's code.
 
 ### Don’t worry about bricking the phone
 
@@ -189,11 +149,20 @@ Servitor can spawn root agents in a KVM guest (with a content addressed blobstor
 
 We should write test fixtures to `context.cacheDir` (OS can evict on storage pressure), never external storage, and have a hard byte limit in the test harness.
 
-Note that I’ve designed my services without caps but a test harness is where a cap belongs so please do add it but know that it’s not contradictory.
+The services have no caps by design; a test harness is where a cap belongs.
 
-The dev app must never talk to the real Portcullis/Servitor instances. Servitor dev already runs loopback only and we should continue that. For Portcullis we must make sure that the dev user doesn’t have sudo access to `panel-do`.
+Test on stubs first where feasible. There is no local Servitor to fall back on — it drives `pi` in a KVM guest, the image is a multi-GB root build, and the dev container has no `/dev/kvm` — so stubs carry the intricate parts (chunked uploads, metering, SSE reconnect on `Last-Event-ID`) and the real server gets a careful manual pass.
 
 ## Open questions and risks
+
+### We own every repo in the workspace
+
+Portcullis, Servitor, Armarium and the edge config are ours. “The server would need to change” is therefore not a constraint on this app — it is a to-do in a repo next door. Where a question below resolves to “the server should expose X”, exposing X is the fix, and because the repos are adjacent both sides can move together.
+
+That makes two of them cheaper than they read:
+
+- The contract can be fixed by exporting the OpenAPI schema FastAPI already builds and generating both clients from it, instead of tolerating a fourth hand-written copy.
+- Authelia is ours too. If the built-in portal proves undrivable from OkHttp, adding an `identity_providers:` section is a config change on a service we run — cheaper than the WebView exception, and worth trying before conceding it.
 
 ### The API contract isn’t machine readable
 
@@ -206,17 +175,15 @@ servitor/ui/src/types.ts                          432 lines
 servitor/ui/src/api.ts                            970 lines
 ```
 
-The Android client is the fourth copy of this contract with no enforcement. There are already hand-written mirrors, e.g. `SRC_MAX_BYTES` in `panel-frontend/src/gen.ts` with the comment “The per-picture/mask input cap (`gen_jobs.EDIT_INPUT_MAX_BYTES`)”.
+There are already hand-written mirrors, e.g. `SRC_MAX_BYTES` in `panel-frontend/src/gen.ts` with the comment “The per-picture/mask input cap (`gen_jobs.EDIT_INPUT_MAX_BYTES`)”.
 
 The structural fix: FastAPI already exposes an OpenAPI schema at runtime but we don’t export it. We can generate both the TypeScript and Kotlin clients from it.
 
-This is a reason to keep the mobile repo adjacent to the server repos, because the server schemas might need to be modified for the client.
+### LAN DNS override: match the domain, not a hostname list
 
-### LAN DNS resolution override needs a list we can’t hardcode
+Every routed hostname is `*.pietrasik.top` or the bare domain, so the override is a suffix match: anything ending `.pietrasik.top` resolves to the LAN address when the probe says home, everything else goes to system DNS. No list to bake, fetch or keep in sync, and a new subdomain works with no client change.
 
-We need the list of routed hostnames and the truth is in `portcullis/compose/traefik/dynamic/*.yml`. Currently: `auth. llm. panel. search. searx. servitor. tp2. tp2-1. tp2-2. tp4. writer. www. pietrasik.top`
-
-`portcullis/tools/panel-hosts.sh` derives an `/etc/hosts` pin from a git checkout because of this. The router won’t hairpin NAT.
+It is the client encoding the server’s own rule — `access_control` ends in `*.pietrasik.top → two_factor`, and a new subdomain is private-by-default. `portcullis/compose/traefik/dynamic/*.yml` is still the truth about what is routed (`auth. llm. panel. search. searx. servitor. tp2. tp2-1. tp2-2. tp4. writer. www`), and `portcullis/tools/panel-hosts.sh` still pins `/etc/hosts` from a checkout because the router won’t hairpin NAT — but neither constrains the app.
 
 ### LAN resolution: probe, don’t identify
 
@@ -236,7 +203,6 @@ The probe is a bare TCP connect to `10.0.0.187:443` and nothing more. It does no
 
 Do not copy `tools/panel-hosts.sh` — it pins unconditionally because the machines it configures are permanently on the LAN. The phone moves. Keep this as “prefer the LAN address when reachable”, never a permanent map. Read the LAN IP from `PANEL_SERVER_IP` rather than hardcoding it — that is the env var `portcullis/tools/panel-hosts.sh:48` already uses, with `10.0.0.187` as its fallback default. That address is a static lease in the router, so it does not drift.
 
-One assumption is worth recording rather than defending in code: all of this holds only while the lease holds. A router factory reset clears leases on most hardware, and a rebuilt server could take a new address. If the app ever mapped every hostname to the wrong box, this is the assumption that broke — and `tools/panel-hosts.sh` and the server's own config would have broken identically at the same moment, so it would not be a silent failure.
 
 ### The Authelia login flow is uninvestigated
 
@@ -246,32 +212,23 @@ What little is known: `compose/authelia/configuration.yml` configures `totp`, an
 
 The open question for `:core-auth`: can that flow be driven from an HTTP client at all, or does the one-time login want a WebView — log in, lift the session cookie, hand it to OkHttp? If it is the latter, that is a narrow exception to the no-WebView rule rather than a reversal of it, and this plan should be updated instead of the rule being silently dropped.
 
+Whichever way that lands, every request should send `X-Requested-With: XMLHttpRequest`. Authelia redirects only top-level navigations into portal HTML and 401s everything else with a `Location` header, and the 401 is the only shape `:core-auth` can act on.
+
+Sessions are 30d, or 90d with remember-me checked (`portcullis/compose/authelia/configuration.yml`). `expiration` is the only timer that bounds one — activity resets `inactivity` but never extends `expiration`, and the app never signs in at the portal — so `:core-auth` should tick remember-me at login.
+
+One thing left for the spike: Authelia tracks latest and recently split the session into separate portal and `_authz` cookies plus a CSRF token. Read the real `Set-Cookie` names off a live login rather than assuming one session cookie.
+
 Worth settling before Phase 1 ends, because Phase 2 is the first phase that needs the device.
-
-## Current state
-
-Phase 0 is done. `dev/bootstrap.sh` installs the toolchain from nothing, a clean `assembleDebug` produces the APK, JVM tests run without an emulator, and the device loop is exercised on real hardware: install, launch, logcat, screencap, tap, shell, plus `connectedDebugAndroidTest` — which is the path phase 3's Keystore and biometric work needs.
-
-The phone is a SM-S926U (`e2q`), Android 17, `sdk_full` 37.0, OneUI 9, patch 2026-11-05.
-
-Four durable gotchas:
-
-- Wireless debugging is off after every reboot, and the pairing code is only on the phone's screen. mDNS advertises the port; the code is not in it.
-- An explicit `adb connect` plus the phone's mDNS advertisement are two transports for one phone. `device.sh` resolves a serial and prefers mDNS, which follows the phone when its port changes.
-- `connectedDebugAndroidTest` uninstalls the app when it finishes.
-- `dev/device.sh install` always builds. Guessing whether the APK on disk is stale installs last week's code.
-
-`:feature-*` waits for the phase that first has something to put in it. `:core-network` carries a one-test scaffold that phase 2 deletes with it.
-
-`sdkmanager` is deprecated in favour a new `android` CLI; bootstrap keeps using the old one because it works.
 
 ## Phased approach
 
-1. Prove out the toolchain and wireless adb loop
-2. `:core-network` (mostly JVM unit tests)
-3. `:core-auth` (first phase that needs the device)
-4. Simple read-only overview screen
-5. GPU controls and whitelisted actions (note privileged host actions)
-6. Servitor UI and background service
-7. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
-8. Armarium
+Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before phase 1.
+
+0. Prove out the toolchain and wireless adb loop — done
+1. `:core-network` (mostly JVM unit tests)
+2. `:core-auth` (first phase that needs the device)
+3. Simple read-only overview screen
+4. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
+5. Servitor UI and background service
+6. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
+7. Armarium
