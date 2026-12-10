@@ -1,0 +1,18 @@
+# Matches at any depth, so app/build, core-ui/build and anything nested too.
+build/
+.gradle/
+.kotlin/
+
+# ANDROID_HOME comes from dev/env.sh.
+local.properties
+
+# Never commit a signing key.
+*.jks
+*.keystore
+
+.idea/
+*.iml
+*.kate-swp
+
+# What the device harness writes locally.
+dev/.out/
