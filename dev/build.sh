@@ -15,9 +15,14 @@ for required in "$JAVA_HOME/bin/java" "$ANDROID_HOME/platform-tools/adb"; do
 done
 
 case "${1:-}" in
-  "" | assemble | apk) set -- :app:assembleDebug ;;
-  test | tests) set -- test ;;
-  lint) set -- lintDebug ;;
+  "" | assemble | apk) set -- :app:assembleDebug "${@:2}" ;;
+  test | tests)
+    if [[ " $* " == *" --tests "* || " $* " == *" --tests="* ]]; then
+      echo "--tests needs a module-scoped task, e.g. :core-network:testDebugUnitTest" >&2
+      exit 2
+    fi
+    set -- test "${@:2}" ;;
+  lint) set -- lintDebug "${@:2}" ;;
 esac
 
 exec ./gradlew "$@"

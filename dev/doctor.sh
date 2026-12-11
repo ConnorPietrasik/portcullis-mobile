@@ -46,6 +46,13 @@ done
 
 chk "catalog sdkMajor vs SDK_PLATFORM" "$(catalog_get sdkMajor)" "$platform_major"
 chk "catalog buildTools vs SDK_BUILD_TOOLS" "$(catalog_get buildTools)" "${SDK_BUILD_TOOLS#build-tools;}"
+
+og_link="$DEVKIT/openapi-generator/current.jar"
+if [[ -e $og_link ]]; then
+  chk "openapi-generator" "$(readlink "$og_link" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" "$OPENAPI_GENERATOR_VERSION"
+else
+  bad "openapi-generator missing — run dev/bootstrap.sh"
+fi
 if [[ -d $ANDROID_HOME/platforms/$platform ]]; then
   ok "platform $platform present"
 else

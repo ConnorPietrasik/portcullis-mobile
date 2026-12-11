@@ -1,5 +1,5 @@
 ## Context
-Three self-hosted projects on one home server, behind the same Traefik + Authelia reverse proxy, in separate git repos checked out side by side. They share the shape of their API and their security model:
+Two self-hosted projects on one home server, behind the same Traefik + Authelia reverse proxy, in separate git repos checked out side by side. They share the shape of their API and their security model:
 
 ### Portcullis
 
@@ -16,26 +16,23 @@ A home assistant with coding capabilities: a phone-usable webapp driving a `pi` 
 - Sessions are long-running (`pi` RPC over SSE) with a human watching, steering and aborting. Dropping a connection never cancels the stream; aborting is explicit.
 - The KVM session's browser is viewable over noVNC (`ui/src/components/Browser.tsx`): one websocket, alive exactly as long as the panel is open (a dropped viewer is a dropped SSE).
 
-### Armarium
-
-Work in progress: a self-hosted novel scraping and translation site, frontend served by FastAPI, same reverse proxy contract as the others.
-
 ## Decisions already made (and why)
 
 ### Single app for all services
 
-All of Portcullis, Servitor, Armarium etc have the same reverse proxy shape, so Authelia session management, credential vaulting and the LAN DNS override live in one place. The client never holds a service edge key — Traefik injects those, so the only credential the vault needs is the Authelia session.
+Portcullis and Servitor have the same reverse proxy shape, so Authelia session management, credential vaulting and the LAN DNS override live in one place. The client never holds a service edge key — Traefik injects those, so the only credential the vault needs is the Authelia session.
 
 Packaging them together creates no privilege problem — authorization is enforced at the edge, so a non-admin hitting a privileged section gets a 403 from Traefik regardless — and no crash blast radius, because the "different services" are navigation, not processes. The usual reasons for one app per service don't apply: one household, sideloaded, and the UI ships on the server, so we release when the servers deploy.
 
 ### Gradle modules so we can split later
 
 ```
-:app              shell, nav, DI — the only thing that builds an APK
-:core-network     OkHttp client + custom Dns override, LAN reachability probe
-:core-auth        Authelia login flow, session persistence, biometric unlock
-:core-ui          theme, nav scaffold, offline/error screens
-:feature-*        one module per service surface
+:app                shell, nav, DI — the only thing that builds an APK
+:core-network       OkHttp client + custom Dns override, LAN reachability probe
+:core-auth          Authelia login flow, session persistence, biometric unlock
+:core-ui            theme, nav scaffold, offline/error screens
+:feature-panel      Portcullis, generated from panel-api's schema
+:feature-servitor   Servitor, generated from its schema
 ```
 
 Rules to avoid a "god app":
@@ -43,7 +40,7 @@ Rules to avoid a "god app":
 - `:core-*` modules must never know which product they're serving
 - `:feature-*` modules never touch credentials directly, only via `:core-auth`
 
-So any feature can be lifted into a standalone APK by swapping out `:app`.
+So any feature can be lifted into a standalone APK by swapping out `:app`, and a later service is a new `:feature-*` module plus its vendored spec — nothing in `:core-*` changes to admit it.
 
 ### Native UI, not a WebView wrapper
 
@@ -98,7 +95,11 @@ Installed to `/dockerx/devkit`, outside the repo — README.md covers the layout
 | minSdk / targetSdk | **37** | cannot carry a minor level |
 | build-tools | **37.0.0** | AGP defaults to 36.0.0 and installs it quietly unless pinned |
 | okhttp | **5.5.1** | |
+| kotlinx-serialization | **1.13.0** | the generated models are `@Serializable` |
+| coroutines | **1.11.0** | the `-android` flavor, so a consumer never hits a missing Main dispatcher |
 | JUnit | **6.1.3** | Jupiter, via `useJUnitPlatform()` |
+
+OpenAPI Generator (**7.28.0**) generates the models, and is pinned in `dev/toolchain.env` beside the other build tools rather than in the catalog: it is run by hand, not on every build.
 
 Gradle can only run on JVM 27 from 9.8.0, so AGP 9.5.3's default Gradle 9.6.0 cannot run on the current JDK; AGP sets no JDK ceiling, so current Gradle is the pair that admits it. Fallback if it misbehaves: 9.8.x + JDK 27, then 9.6.0 + JDK 25.
 
@@ -145,7 +146,7 @@ Test on stubs first where feasible. There is no local Servitor to fall back on �
 
 ### We own every repo in the workspace
 
-Portcullis, Servitor, Armarium and the edge config are ours. "The server would need to change" is therefore not a constraint on this app — it is a to-do in a repo next door. Where a question below resolves to "the server should expose X", exposing X is the fix, and because the repos are adjacent both sides can move together.
+Portcullis, Servitor and the edge config are ours. "The server would need to change" is therefore not a constraint on this app — it is a to-do in a repo next door. Where a question below resolves to "the server should expose X", exposing X is the fix, and because the repos are adjacent both sides can move together.
 
 One of those fixes is still worth naming:
 
@@ -159,6 +160,8 @@ Both services export their schema with `make openapi`, committed next to the ser
 portcullis/panel-api/openapi.json    32 paths, 39 operations, 74 schemas
 servitor/openapi.json                55 paths, 62 operations, 91 schemas
 ```
+
+The app generates from its own copies in `spec/`, so a lone checkout still builds; `dev/openapi.sh --check` fails when a copy differs from the checkout it came from, or when the committed models are stale against `spec/`.
 
 Responses are described by one model per body — `panel-api/schemas.py`, `app/api/models.py` — attached through `responses=` and never `response_model=`, so a model can neither drop an unlisted key nor turn an odd reading into a 500. Describing the wire without owning it puts the burden on each server's suite: `extra="forbid"` against real producer output, a route census in both directions, and a staleness gate (`make test` for panel-api, `make check` for servitor) that fails the build rather than lying quietly.
 
@@ -177,27 +180,33 @@ Generating the Kotlin models from these files is what retires the fourth copy: `
 
 ### Generated models, a hand-written client
 
-OpenAPI Generator 7.28.0, `kotlin` generator, driven by the `org.openapi.generator` Gradle plugin. Sources are committed rather than generated at build time, so the diff is the review surface, as `openapi.json` is on each server.
+OpenAPI Generator 7.28.0, `kotlin` generator, models only. `dev/openapi.sh` runs it and repairs the output. Sources are committed rather than generated at build time, so the diff is the review surface, as `openapi.json` is on each server — which is also why the repair is part of that command and not a step to remember: regenerated sources without it do not compile.
 
-```sh
-openapi-generator-cli generate -i panel-api/openapi.json -g kotlin \
-  --openapi-normalizer "FILTER=tag:admin|public" \
-  --global-property="models,modelTests=false,modelDocs=false" \
-  --additional-properties=packageName=top.pietrasik.portcullis.panel,library=jvm-okhttp4,serializationLibrary=kotlinx_serialization,dateLibrary=user
-```
+Free-form values are the generator's weak spot, in three shapes, none of which survives contact with kotlinx-serialization:
 
-Servitor's is the same with its own spec and `top.pietrasik.portcullis.servitor`.
+- `Map<String, Any>` crashes the plugin's IR backend rather than failing to compile
+- `additionalProperties: true` on an object that also declares properties emits a `HashMap<String, Any>` supertype call that is not valid Kotlin
+- a bare `Any` needs the same treatment as the first
 
-Models only. They land in the feature module that owns the service, since `:core-*` must not know which product it serves.
+`JsonElement` is the same wire shape and serialises natively, so the repair retypes all three. The extra keys the dropped supertype would have carried are unreadable anyway: `apiJson` ignores unknown keys. The `@Contextual` the generator sets is only load-bearing beside an untyped `number` — the one type this `Json` cannot resolve at compile time — so the repair strips it everywhere else, where the plugin ignores it but the model would lean on fallback behaviour; a guard fails the repair on any `@Contextual` shape it does not recognise, so a generator change surfaces there rather than at runtime. Nullable fields also arrive without a default, and a blanket one would make an absent field and a null field the same thing; the spec's `required` list is what separates them, so only a field the document marks optional gets `= null` — a payload that drops a required-nullable key fails to decode, because that is a contract violation and not a reading. The same pass drops the imports the generator stamps into every file but the file never names.
 
-`FILTER` is a blocklist, so a tag the server adds later is excluded by default instead of missing from an allowlist.
+A union is a fourth weak spot, of a different kind: the generator merges an `anyOf` — named or not — into one class whose required fields are every member's required fields, so no member's payload decodes. Servitor's panel-action route answers one of four disjoint shapes, and its document describes them as one flattened model, `PanelActionResult`, every field optional, which each of the four decodes as.
+
+`packageName` must not end in `.models` — the generator appends it. There is no tag filter: `FILTER=tag:…` is an allowlist that marks non-matching operations `x-internal`, and it prunes models not at all, so on a models-only run it is inert.
+
+Models land in the feature module that owns the service, since `:core-*` must not know which product it serves. Hand-written code for a feature lives beside — never inside — the generated `models/` package, which is the only thing `dev/openapi.sh` wipes.
 
 No generated API classes. The generated `ApiClient` routes a 304 into its `ServerError` branch, and the gen endpoints answer 304 on every idle tick, so the overview screen would throw on its first idle poll. `:core-network` already owns the OkHttp client, the DNS override and the cookie jar; the generated one takes a bare `Call.Factory` and wants neither. Requests, the 304 rule and error mapping stay ours.
 
-Generated kotlinx models need two things, both confined to one `Json` in `:core-network`:
+### The request layer
 
-- `additionalProperties: true` generates `Map<String, Any>`, which crashes the Kotlin backend instead of failing to compile. Retype to `Map<String, JsonElement>`; nested objects and lists survive intact.
-- An untyped `number` generates `BigDecimal`, which compiles under `@Contextual` and then fails at runtime. Register a contextual serializer that keeps the wire's numeric form rather than round-tripping through `Double.toString()`.
+One `Json` in `:core-network` serves every module, and needs exactly one serializer: an untyped `number` generates `@Contextual BigDecimal`, which compiles and then fails at runtime. The contextual one keeps the number's scale rather than round-tripping through `Double.toString()` — `63.50` stays `63.50`, though exponent form flattens (`1.7e3` goes out as `1700`). Which side owns which test follows the same rule — `:core-network` tests the `Json` configuration against fixtures it declares itself, and each `:feature-*` tests its own models against real server payloads once the screen that reads them is built.
+
+The calls are ours, and they are coroutine-based, bridged over OkHttp's callbacks so that leaving a screen cancels the request. On a metered link that is the difference between a stopped poll and a finished download.
+
+One sealed outcome — success, no-content, not-modified, refused — and transport failures throw. A 304 and a 401 are things a screen branches on; dead WiFi is not. No route answers a 204 today; the first that does lands as a value, not an empty-body exception. Every call carries `X-Requested-With: XMLHttpRequest`, because that is what makes Authelia answer an expired session with a 401 instead of a 302 into the portal — a redirect OkHttp would follow into a 200 of HTML. `:core-auth`'s login client already relies on the same trick.
+
+The caller owns the ETag: `:core-network` takes `If-None-Match`, hands the current one back on a success and reports `NotModified` without reading a body, and each repository picks its own poll interval. Nothing retries a POST, because the action and GPU endpoints are not idempotent.
 
 Base URLs come from the app, since neither document declares a `servers` block. Both hostnames — `panel.pietrasik.top/api` and `servitor.pietrasik.top` — already sit under the `*.pietrasik.top` suffix rule, so the LAN override reaches them with no client change.
 
@@ -296,10 +305,9 @@ Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before
 - [x] 0. Prove out the toolchain and wireless adb loop
 - [x] 1. `:core-network` (mostly JVM unit tests)
 - [x] 2. `:core-auth` — client, cookie jar, vault and unlock prompt, verified on the phone
-- [ ] 3. Generated models from both `openapi.json` files, plus the `Json` config and the request layer in `:core-network`
+- [x] 3. Generated models from both `openapi.json` files, plus the `Json` config and the request layer in `:core-network`
 - [ ] 4. Nav scaffold and the home screen
 - [ ] 5. Portcullis overview screen, read-only
 - [ ] 6. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
 - [ ] 7. Servitor UI and background service
 - [ ] 8. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
-- [ ] 9. Armarium

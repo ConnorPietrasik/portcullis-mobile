@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -25,8 +26,11 @@ android {
 
 dependencies {
     api(libs.okhttp)
+    api(libs.kotlinx.serialization.json)
+    api(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.mockwebserver3.junit5)
     testRuntimeOnly(libs.junit.platform.launcher)

@@ -1,5 +1,5 @@
 # Portcullis Mobile
-An Android app for Portcullis, Servitor and Armarium - our self-hosted services, all served behind one reverse proxy. See PLAN.md for the design, decisions and the phased approach to building it.
+An Android app for Portcullis and Servitor - our self-hosted services, both served behind one reverse proxy. See PLAN.md for the design, decisions and the phased approach to building it.
 
 ## Toolchain
 The Android toolchain consists of lots of moving parts (JDK, Gradle, Android SDK, AGP, Kotlin compiler) that don't work with each other and change often. The `dev/` scripts pin them to compatible versions, and install them to `$DEVKIT`, so we don't commit about 4GB of third party software.
@@ -22,8 +22,10 @@ Runs Gradle to build the APK, using the toolchain in `$DEVKIT`. Extra args are p
 dev/build.sh                 default: assembleDebug
 dev/build.sh test            unit tests (most of the app is testable via JVM unit tests - no emulator needed)
 dev/build.sh lint            lintDebug
-dev/build.sh test --tests '*Scaffold*'     extra arguments can be passed after the shortcut
+dev/build.sh :core-network:testDebugUnitTest --tests '*LanDns*'     any other Gradle invocation
 ```
+
+A `--tests` filter needs a module-scoped task: the aggregate `test` task takes no such option, and at the root a filter fails in whichever module has no match.
 
 ### dev/device.sh
 Wirelessly adb-connect to your phone, and install, log, tap and screencap the APK - using the toolchain in `$DEVKIT`.
@@ -45,8 +47,15 @@ dev/device.sh test [class]                # instrumented tests; grants the LAN p
 `test` does not use `connectedDebugAndroidTest`: that uninstalls the app when it finishes, and with it the `ACCESS_LOCAL_NETWORK` grant the LAN probe needs.
 Wireless debugging is off after every reboot and both ports change each time the dialog opens, so after a reboot: `status`, `pair`, `connect`.
 
+### dev/openapi.sh
+Regenerates the API models in `:feature-panel` and `:feature-servitor` from the copies in `spec/`, then repairs what the generator gets wrong - see PLAN.md.
+```
+dev/openapi.sh                regenerate both
+dev/openapi.sh --check        fail if spec/ differs from the sibling checkouts, or the committed models are stale
+```
+
 ### dev/doctor.sh
-Ensures the toolchain in `$DEVKIT` matches what is pinned, and that the pinned versions are consistent between `dev/toolchain.env`, `gradle/wrapper/gradle-wrapper.properties` and `gradle/libs.versions.toml`. Not called by the other scripts (yet), but exits nonzero if there is a problem.
+Ensures the toolchain in `$DEVKIT` matches what is pinned, and that every pin in `dev/toolchain.env` agrees with `gradle/wrapper/gradle-wrapper.properties`, `gradle/libs.versions.toml` and what is installed. Not called by the other scripts (yet), but exits nonzero if there is a problem.
 
 ### dev/env.sh
 Sourced by the other dev/ scripts, this is how JAVA_HOME, ANDROID_HOME and GRADLE_USER_HOME are made available to the environment - and why local.properties is never committed. It also symlinks `$HOME/.android` into `$DEVKIT`: the container's `$HOME` is ephemeral, so without that the phone would need re-pairing in every new container.

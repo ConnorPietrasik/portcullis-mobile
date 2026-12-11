@@ -14,6 +14,8 @@ activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 biometric = "1.4.0"
 okhttp = "5.5.1"
+kotlinxSerialization = "1.13.0"
+coroutines = "1.11.0"
 junit = "6.1.3"
 
 # Provided by the platform on Android; only unit tests need the real implementation.
@@ -34,6 +36,11 @@ androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+# The generated models are @Serializable, so :core-network exposes this rather than hiding it.
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+# -android rather than -core so a consumer never hits a missing Main dispatcher.
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 # Not `mockwebserver`: that artifact is a JUnit 4 wrapper and drags junit:4 in behind it.
 mockwebserver3 = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 mockwebserver3-junit5 = { module = "com.squareup.okhttp3:mockwebserver3-junit5", version.ref = "okhttp" }
@@ -48,3 +55,4 @@ androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "andro
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

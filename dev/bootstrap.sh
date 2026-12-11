@@ -112,3 +112,18 @@ fi
 
 say "installed"
 "$SDKMANAGER" --list_installed 2>/dev/null
+
+# --- OpenAPI Generator -------------------------------------------------------
+# dev/openapi.sh runs this to regenerate the models in :feature-*.
+say "OpenAPI Generator $OPENAPI_GENERATOR_VERSION"
+OG="$DEVKIT/openapi-generator"
+mkdir -p "$OG/versions"
+og_jar="openapi-generator-cli-$OPENAPI_GENERATOR_VERSION.jar"
+if [[ $MODE == force ]]; then rm -f "$OG/versions/$og_jar"; fi
+if [[ ! -e "$OG/versions/$og_jar" ]]; then
+  fetch "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/$OPENAPI_GENERATOR_VERSION/$og_jar" \
+        "$OG/versions/$og_jar"
+fi
+# current.jar is a symlink, so its target is the installed version.
+run ln -sfn "versions/$og_jar" "$OG/current.jar"
+find "$OG/versions" -mindepth 1 -name '*.jar' ! -name "$og_jar" -delete
