@@ -147,9 +147,8 @@ Test on stubs first where feasible. There is no local Servitor to fall back on �
 
 Portcullis, Servitor, Armarium and the edge config are ours. "The server would need to change" is therefore not a constraint on this app — it is a to-do in a repo next door. Where a question below resolves to "the server should expose X", exposing X is the fix, and because the repos are adjacent both sides can move together.
 
-Two of those fixes are worth naming:
+One of those fixes is still worth naming:
 
-- panel-api documents no refusal bodies; giving them models is a change in that repo, where the alternative is parsing them blind on every call.
 - Authelia is ours too. If the built-in portal proves undrivable from OkHttp, adding an `identity_providers:` section is a config change on a service we run — cheaper than the WebView exception, and worth trying before conceding it.
 
 ### The contract is exported, both halves
@@ -157,23 +156,66 @@ Two of those fixes are worth naming:
 Both services export their schema with `make openapi`, committed next to the service:
 
 ```
-portcullis/panel-api/openapi.json    32 paths, 39 operations, 73 schemas
+portcullis/panel-api/openapi.json    32 paths, 39 operations, 74 schemas
 servitor/openapi.json                55 paths, 62 operations, 91 schemas
 ```
 
 Responses are described by one model per body — `panel-api/schemas.py`, `app/api/models.py` — attached through `responses=` and never `response_model=`, so a model can neither drop an unlisted key nor turn an odd reading into a 500. Describing the wire without owning it puts the burden on each server's suite: `extra="forbid"` against real producer output, a route census in both directions, and a staleness gate (`make test` for panel-api, `make check` for servitor) that fails the build rather than lying quietly.
 
-36 of 39 panel-api operations and 55 of 62 servitor operations answer a model; the rest answer a media type — SSE streams, a JPEG frame, zip archives, artifact and file bytes. Servitor's websocket viewer has no OpenAPI medium at all, and a test pins that absence, so phase 6's RFB endpoint is hand-written whatever else is generated.
+36 of 39 panel-api operations and 55 of 62 servitor operations answer a model; the rest answer a media type — SSE streams, a JPEG frame, zip archives, artifact and file bytes. Servitor's websocket viewer has no OpenAPI medium at all, and a test pins that absence, so phase 8's RFB endpoint is hand-written whatever else is generated.
 
 panel-api serves no schema over HTTP — `docs_url`/`redoc_url`/`openapi_url` are off — so its export builds the app in-process. Servitor's defaults leave `/openapi.json` and `/docs` up behind the edge credential, but for both the committed file is the review surface for an API change.
 
-Three gaps a generated client inherits:
+Two gaps a generated client inherits:
 
-- **Errors.** Servitor documents one refusal shape on every operation (`Detail`, `ServerError` on a 500), plus `499 → UploadResumable` on both upload routes and `304` on the six listings. panel-api documents only FastAPI's own 422, so its 401/403/404 arrive as a bare `{"detail": ...}`.
 - **Streams.** An SSE frame is a media type and an example, so the resume contract (`Last-Event-ID`, the `gap` frame, the `?want=` filter) lives in a docstring rather than a schema.
 - **Auth.** Neither document declares a `securitySchemes` entry, because the session is the edge's.
 
-Generating the Kotlin client from these files is what retires the fourth copy: `types.ts` and `api.ts` stay the browser's mirror and the app reads generated types. Phase 3 needs that generation first — the overview screen is a response shape.
+Refusals are no longer one of them: both documents name a model for every one — `Detail` on all 157 of panel-api's — and servitor adds `ServerError` on a 500, `499 → UploadResumable` on both upload routes and `409 → StagedOffset` on the splice. The ten `304`s carry no body by design.
+
+Generating the Kotlin models from these files is what retires the fourth copy: `types.ts` and `api.ts` stay the browser's mirror and the app reads generated types.
+
+### Generated models, a hand-written client
+
+OpenAPI Generator 7.28.0, `kotlin` generator, driven by the `org.openapi.generator` Gradle plugin. Sources are committed rather than generated at build time, so the diff is the review surface, as `openapi.json` is on each server.
+
+```sh
+openapi-generator-cli generate -i panel-api/openapi.json -g kotlin \
+  --openapi-normalizer "FILTER=tag:admin|public" \
+  --global-property="models,modelTests=false,modelDocs=false" \
+  --additional-properties=packageName=top.pietrasik.portcullis.panel,library=jvm-okhttp4,serializationLibrary=kotlinx_serialization,dateLibrary=user
+```
+
+Servitor's is the same with its own spec and `top.pietrasik.portcullis.servitor`.
+
+Models only. They land in the feature module that owns the service, since `:core-*` must not know which product it serves.
+
+`FILTER` is a blocklist, so a tag the server adds later is excluded by default instead of missing from an allowlist.
+
+No generated API classes. The generated `ApiClient` routes a 304 into its `ServerError` branch, and the gen endpoints answer 304 on every idle tick, so the overview screen would throw on its first idle poll. `:core-network` already owns the OkHttp client, the DNS override and the cookie jar; the generated one takes a bare `Call.Factory` and wants neither. Requests, the 304 rule and error mapping stay ours.
+
+Generated kotlinx models need two things, both confined to one `Json` in `:core-network`:
+
+- `additionalProperties: true` generates `Map<String, Any>`, which crashes the Kotlin backend instead of failing to compile. Retype to `Map<String, JsonElement>`; nested objects and lists survive intact.
+- An untyped `number` generates `BigDecimal`, which compiles under `@Contextual` and then fails at runtime. Register a contextual serializer that keeps the wire's numeric form rather than round-tripping through `Double.toString()`.
+
+Base URLs come from the app, since neither document declares a `servers` block. Both hostnames — `panel.pietrasik.top/api` and `servitor.pietrasik.top` — already sit under the `*.pietrasik.top` suffix rule, so the LAN override reaches them with no client change.
+
+### The home screen stays thin
+
+Home is reachability plus navigation. The panel's own Overview polls six endpoints, the fastest every 2–3s, and reproducing it would drag the polling and ETag machinery into the first UI phase on a metered link. Stats get their own screen.
+
+### The launcher icon
+
+`res/mipmap/ic_launcher.xml` is an adaptive icon. The background is a raster fire at five densities; the foreground is one VectorDrawable holding the stone gateway and the gate. They share a layer on purpose — a launcher parallaxes the two independently, so splitting them would slide the gate out of its arch.
+
+An adaptive layer is 108dp but only the inner 72dp survives masking; the outer 18dp is parallax bleed that launchers crop away. All geometry lives inside that window. Building across the full 108dp puts the arch in the bleed and the launcher shows two slivers of stone at the edges.
+
+A `<path>` with `strokeColor` and no `fillColor` gets filled, so a closed stroke path paints over the arch opening. Draw such edges as even-odd rings.
+
+The gate's uprights run up into the arch and are trimmed to the opening by a `clip-path`, which is what lets the lattice follow the curve.
+
+`IconRenderDeviceTest` draws the real drawables on the phone and asserts pixels. Every failure above is invisible off-device — a preview renderer reads a stroke as a stroke, Android does not — so trust that test over any local rendering.
 
 ### LAN DNS override: match the domain, not a hostname list
 
@@ -254,8 +296,10 @@ Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before
 - [x] 0. Prove out the toolchain and wireless adb loop
 - [x] 1. `:core-network` (mostly JVM unit tests)
 - [x] 2. `:core-auth` — client, cookie jar, vault and unlock prompt, verified on the phone
-- [ ] 3. Generated client from both `openapi.json` files, then a read-only overview screen
-- [ ] 4. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
-- [ ] 5. Servitor UI and background service
-- [ ] 6. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
-- [ ] 7. Armarium
+- [ ] 3. Generated models from both `openapi.json` files, plus the `Json` config and the request layer in `:core-network`
+- [ ] 4. Nav scaffold and the home screen
+- [ ] 5. Portcullis overview screen, read-only
+- [ ] 6. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
+- [ ] 7. Servitor UI and background service
+- [ ] 8. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
+- [ ] 9. Armarium
