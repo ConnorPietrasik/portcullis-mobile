@@ -325,6 +325,14 @@ The other end of the same boundary is a session the edge no longer accepts, whic
 
 A locked cold start prompts by itself rather than waiting to be tapped, so opening the app is the one place a prompt appears — and often not even there, because a key accepting `AUTH_DEVICE_CREDENTIAL` is satisfied by unlocking the phone. What the window never does is prompt on a timer: it is measured from the last authentication, and requests do not touch the key at all, since the jar decrypts once and serves from memory. The longer the window, the longer a phone picked up while unlocked stays readable, so 300s stays.
 
+### `DEV_UNLOCK` drops the gate for dev builds
+
+`DEV_UNLOCK=1 dev/build.sh` builds a debug APK whose session key is not bound to an authentication, so the stored session is readable by anything running as the app. It exists because an agent driving the phone through `dev/device.sh` cannot answer a prompt it did not know was up: the screencap of a biometric prompt is black, so the session stalls at `Locked` with nobody to tap it.
+
+The switch is a `BuildConfig` field set only when `buildType == "debug"`, so the variable is inert in a release build. It is not a runtime preference and not a product flavor: the mode decides the key's alias at construction, and a key's authorizations are fixed, so the answer has to be known before the vault exists.
+
+This drops the *client-side* gate only. The session is still Authelia's: the app needs a real `authelia_session` cookie, so dev mode still costs one password and TOTP, and a flip in either direction leaves the old blob undecryptable — `Unusable`, then sign in again. What it buys is that one sign-in lasting as long as the cookie (90d with `keepMeLoggedIn`) instead of a prompt every five minutes.
+
 ### Navigation 3, and the composition root in `:app`
 
 Navigation is `androidx.navigation3`, not `navigation-compose`. Both are stable (1.2.2 and 2.10.2, checked December 2026) and about the same weight — neither drags in Fragments or Views — so the choice is about who owns the back stack. Navigation 3 hands it to the app as a list, which is the shape this app wants: the destination set is conditional (a locked vault, an empty one and a signed-in session are different apps), and long-lived entries (a session, a VNC stream) need the app to decide when one leaves the stack rather than express that as `popUpTo` options. `navigation-compose` stays the fallback if the back-handler edge cases below ever bite.

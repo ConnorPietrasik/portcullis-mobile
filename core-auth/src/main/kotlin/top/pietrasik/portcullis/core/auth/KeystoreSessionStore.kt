@@ -68,7 +68,8 @@ class KeystoreSessionStore(
      */
     override fun clear() {
         blob.delete()
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(alias)
+        val keystore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        ALIASES.filter(keystore::containsAlias).forEach(keystore::deleteEntry)
     }
 
     fun read(): StoredSession {
@@ -127,6 +128,7 @@ class KeystoreSessionStore(
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val ALIAS_UNLOCKED = "auth_session_unlocked"
         const val ALIAS_PLAIN = "auth_session"
+        val ALIASES = listOf(ALIAS_UNLOCKED, ALIAS_PLAIN)
         const val BLOB = "session.blob"
 
         /**

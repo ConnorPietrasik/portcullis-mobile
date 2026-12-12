@@ -67,6 +67,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
 }
 
+// Any value of DEV_UNLOCK builds a debug APK whose session key is not bound to a biometric.
+val devUnlock = providers.environmentVariable("DEV_UNLOCK").map { it.isNotBlank() }.orElse(false)
+
 // The LAN address is product knowledge, so it is injected here rather than in :core-*.
 androidComponents {
     onVariants {
@@ -76,6 +79,16 @@ androidComponents {
                 type = "String",
                 value = "\"${providers.environmentVariable("PANEL_SERVER_IP").orElse("10.0.0.187").get()}\"",
                 comment = "LAN address the DNS override points at",
+            ),
+        )
+        it.buildConfigFields?.put(
+            "DEV_UNLOCK",
+            BuildConfigField(
+                type = "Boolean",
+                // The variable is ignored outside debug, so a release APK cannot ship a session
+                // that anyone holding the phone can read.
+                value = (it.buildType == "debug" && devUnlock.get()).toString(),
+                comment = "Store the session ungated, so nothing asks for a biometric",
             ),
         )
     }

@@ -23,6 +23,7 @@ dev/build.sh                 default: assembleDebug
 dev/build.sh test            unit tests (most of the app is testable via JVM unit tests - no emulator needed)
 dev/build.sh lint            lintDebug
 dev/build.sh :core-network:testDebugUnitTest --tests '*LanDns*'     any other Gradle invocation
+DEV_UNLOCK=1 dev/build.sh    the same, with no biometric prompt - see "Dev mode" below
 ```
 
 A `--tests` filter needs a module-scoped task: the aggregate `test` task takes no such option, and at the root a filter fails in whichever module has no match.
@@ -66,5 +67,9 @@ Sourced by the other dev/ scripts, this is how JAVA_HOME, ANDROID_HOME and GRADL
 The Android app builds to `top.pietrasik.portcullis.dev` (so it doesn't overwrite a prod app on the phone), and supports API 37+, compiled against 37.1. We only test on a Galaxy S24+, Android 17 & OneUI 9.
 
 The Gradle modules are listed in PLAN.md.
+
+### Dev mode
+
+`DEV_UNLOCK=1` builds a debug APK that stores the session ungated, so nothing asks for a fingerprint or PIN before the app can use it. It is for the case where nobody is at the phone: an agent driving `dev/device.sh` cannot answer a biometric prompt. Sign-in is still Authelia's, so the first launch costs a password and TOTP - and flipping the variable either way leaves the old session undecryptable, which reads as signed out.
 
 Note that they all repeat some boilerplate `android { ... }` config in their build.gradle files. We should move to a `build-logic` gradle module with convention plugins, but it's not a priority for this few modules.

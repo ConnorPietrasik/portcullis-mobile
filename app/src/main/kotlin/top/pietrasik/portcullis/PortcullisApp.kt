@@ -36,8 +36,10 @@ class PortcullisApp : Application() {
 class AppGraph(context: Context) {
 
     // A device with no screen lock can never satisfy a gated key, so the session is stored
-    // ungated there rather than not at all.
-    private val gated = SessionUnlock.availability(context) == UnlockAvailability.Available
+    // ungated there rather than not at all. DEV_UNLOCK ungates it on purpose: a prompt nobody is
+    // watching for has no one to answer it.
+    private val gated = !BuildConfig.DEV_UNLOCK &&
+        SessionUnlock.availability(context) == UnlockAvailability.Available
 
     val vault = KeystoreSessionStore(context, requireUnlock = gated)
     val cookies = SessionCookieJar(vault)
