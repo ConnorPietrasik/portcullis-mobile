@@ -36,7 +36,7 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      * Not the same question as [metrics]'s `reserved_for`, which is the ledger's allocation and
      * outlives a service that has been stopped.
      */
-    fun gpus(intervalMillis: Long): Flow<Poll<GpuPool>> =
+    fun gpus(intervalMillis: Long = GLANCE_MS): Flow<Poll<GpuPool>> =
         poll(intervalMillis) { send("gpus", GpuPool.serializer()) }
 
     /** The last update run and what it did, newest first. */
@@ -63,6 +63,11 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         const val CONTAINERS_MS = 4_000L
         const val PROCS_MS = 3_000L
         const val LLM_MS = 3_000L
+        /**
+         * Who holds a card changes when a service starts or stops, and the home screen is looked at
+         * on the way past: neither is a two-second event.
+         */
+        const val GLANCE_MS = 5_000L
         const val UPDATE_MS = 10_000L
         const val PREVIEW_MS = 30_000L
     }

@@ -43,6 +43,20 @@ private val WallLight = Wall(Color(0xFFA29BB0), Color(0xFFC6C1D0), Color(0xFFDAD
 /** Which wall is behind the screen. [PortcullisTheme] provides it, so nothing else has to ask. */
 internal val LocalWall = staticCompositionLocalOf { WallDark }
 
+private val WarnDark = Color(0xFFE9A23B)
+private val WarnLight = Color(0xFF8F5600)
+
+internal val LocalWarn = staticCompositionLocalOf { WarnDark }
+
+/**
+ * The third colour a reading can be: not fine, and not broken either.
+ *
+ * Material has no slot for it — `tertiary` is a hue, not a warning — so amber is the palette's
+ * rather than the scheme's, lifted off the stone the same way the fire is.
+ */
+@Composable
+fun warnTone(): Color = LocalWarn.current
+
 val PortcullisLight: ColorScheme = lightColorScheme(
     primary = FireLight,
     secondary = StoneLight,
@@ -58,7 +72,10 @@ fun PortcullisTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalWall provides if (darkTheme) WallDark else WallLight) {
+    CompositionLocalProvider(
+        LocalWall provides if (darkTheme) WallDark else WallLight,
+        LocalWarn provides if (darkTheme) WarnDark else WarnLight,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) PortcullisDark else PortcullisLight,
             content = content,

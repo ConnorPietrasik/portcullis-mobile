@@ -40,6 +40,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 
 ## Dev
 - Use dev/env.sh to get JDK
+- Build for the phone with `DEV_UNLOCK=1` to avoid fingerprint prompts
 
 ## Definition of Done
 Must pass:

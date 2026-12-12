@@ -12,9 +12,15 @@ import org.junit.jupiter.api.Test
 
 class GpuStatusTest {
 
-    private fun card(util: Int? = null, edge: Double? = null, junction: Double? = null, mem: Double? = null) = GpuCard(
+    private fun card(
+        util: Int? = null,
+        edge: Double? = null,
+        junction: Double? = null,
+        mem: Double? = null,
+        rocrIndex: Int = 0,
+    ) = GpuCard(
         card = "card0",
-        rocrIndex = 0,
+        rocrIndex = rocrIndex,
         driver = "amdgpu",
         pciId = "1002:7551",
         pciSlot = "03:00.0",
@@ -91,12 +97,40 @@ class GpuStatusTest {
             warnings = emptyList(),
         )
 
-        val claims = claimsOf(pool)
+        val claims = holdersOf(pool)
         // Held now, and shown by its display name rather than the service's.
         assertEquals(Claim("Qwen 3 235B", held = true), claims[0])
         // Reserved for a service that is not up: the same name, and not held.
         assertEquals(Claim("gpu-writer", held = false), claims[1])
         assertNull(claims[2])
+    }
+
+    // The readings carry the ledger's reservation and the pool carries who is on the card now, and
+    // a service that was given a card and started holds it without the ledger saying so. Reading
+    // only one of them is how a box with seven busy cards reports seven free ones.
+    @Test
+    fun `a card in use is claimed by the pool even when the ledger says nothing`() {
+        val pool = GpuPool(
+            cards = 2,
+            pool = listOf(GpuPoolCard(index = 0, holder = "vllm")),
+            instances = emptyList(),
+            autostart = emptyList(),
+            warnings = emptyList(),
+        )
+        val cards = listOf(card(rocrIndex = 0), card(rocrIndex = 1))
+
+        assertEquals(Claim("vllm", held = true), claimsOf(cards, pool)[0])
+        assertNull(claimsOf(cards, pool)[1])
+    }
+
+    // A reservation outlives the service it was given to, so it is a claim — of a card nothing is
+    // holding, which is why it is not held.
+    @Test
+    fun `the ledger's reservation stands in until the pool answers`() {
+        val cards = listOf(card(rocrIndex = 0).copy(reservedFor = "gpu-writer"))
+
+        assertEquals(Claim("gpu-writer", held = false), claimsOf(cards, pool = null)[0])
+        assertNull(claimsOf(emptyList(), pool = null).keys.firstOrNull())
     }
 
     @Test
@@ -109,6 +143,6 @@ class GpuStatusTest {
             warnings = emptyList(),
         )
 
-        assertEquals(Claim("gpu-tp4", held = true), claimsOf(pool)[0])
+        assertEquals(Claim("gpu-tp4", held = true), holdersOf(pool)[0])
     }
 }

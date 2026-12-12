@@ -8,26 +8,35 @@
     <string name="panel_refused">The panel refused this request.</string>
     <string name="panel_session_gone">The edge no longer accepts this session. Sign out and back in.</string>
 
+    <string name="panel_machine">Machine</string>
+    <string name="panel_up">up %1$s</string>
+    <string name="panel_cores">%1$d cores</string>
+    <string name="panel_cpu">cpu</string>
+    <string name="panel_cpu_temp">cpu temp</string>
+    <string name="panel_alarms_at">warns at %1$s</string>
+    <string name="panel_load">load</string>
+    <string name="panel_runnable">%1$d runnable</string>
+    <string name="panel_on_io">%1$d waiting on IO</string>
+    <string name="panel_memory">memory</string>
+    <string name="panel_swap">swap</string>
+    <string name="panel_used">used</string>
+    <string name="panel_cache">cache</string>
+    <string name="panel_network">network</string>
+    <string name="panel_hottest">hottest</string>
+
+    <string name="panel_storage">Storage</string>
+    <string name="panel_no_storage">No mounts configured.</string>
+    <string name="panel_broken">unreadable</string>
+
     <string name="panel_gpus">GPUs</string>
     <string name="panel_gpu_none">The host reports no GPUs.</string>
     <string name="panel_gpu_claimed">claimed</string>
     <string name="panel_gpu_dedicated">reserved</string>
     <string name="panel_gpu_free">free</string>
 
-    <string name="panel_machine">Machine</string>
-    <string name="panel_host">host</string>
-    <string name="panel_kernel">kernel</string>
-    <string name="panel_cpu">cpu</string>
-    <string name="panel_memory">memory</string>
-    <string name="panel_swap">swap</string>
-    <string name="panel_load">load</string>
-    <string name="panel_network">network</string>
-    <string name="panel_sensors">sensors</string>
-    <string name="panel_uptime">uptime</string>
-
     <string name="panel_update">Update</string>
     <string name="panel_update_state">state</string>
-    <string name="panel_update_snapshot">snapshot</string>
+    <string name="panel_update_last">last update</string>
 
     <string name="panel_preview">Update preview</string>
     <string name="panel_repo_head">clone head</string>
@@ -45,8 +54,7 @@
     <string name="panel_no_fleet">No fleet configured.</string>
 
     <string name="panel_procs">Processes</string>
-    <string name="panel_procs_show">Show processes</string>
-    <string name="panel_procs_hide">Hide processes</string>
-    <string name="panel_procs_capped">Only the 10 busiest are shown.</string>
+    <string name="panel_sort">sort</string>
+    <string name="panel_procs_capped">Only the busiest are shown.</string>
     <string name="panel_no_procs">No processes.</string>
 </resources>

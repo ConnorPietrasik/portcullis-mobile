@@ -3,6 +3,13 @@ package top.pietrasik.portcullis.feature.panel
 import top.pietrasik.portcullis.feature.panel.models.GpuCard
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * How a reading is written down. The panel reports in MiB and bits per second, neither of which is
@@ -39,6 +46,59 @@ fun bitsPerSecond(bits: BigDecimal?): String {
         else -> "${bits.setScale(0, RoundingMode.HALF_UP)} b/s"
     }
 }
+
+/** Bytes per second: a disk counts in bytes, unlike a link, which is always quoted in bits. */
+fun bytesPerSecond(bytes: BigDecimal?): String {
+    if (bytes == null) return DASH
+    val gigabytes = bytes.divide(gigabyte, 2, RoundingMode.HALF_UP)
+    val megabytes = bytes.divide(megabyte, 1, RoundingMode.HALF_UP)
+    val kilobytes = bytes.divide(kilobyte, 1, RoundingMode.HALF_UP)
+    return when {
+        gigabytes >= BigDecimal.ONE -> "$gigabytes GB/s"
+        megabytes >= BigDecimal.ONE -> "$megabytes MB/s"
+        kilobytes >= BigDecimal.ONE -> decimal(kilobytes) + " kB/s"
+        else -> "${bytes.setScale(0, RoundingMode.HALF_UP)} B/s"
+    }
+}
+
+/**
+ * A CPU's marketing name without the parts that are noise at phone size: the vendor, the core
+ * count the row below already states, and the word "processor".
+ */
+fun shortCpu(model: String): String = model
+    .replace(Vendor, " ")
+    .replace(Trademark, " ")
+    .replace(ThreadCount, " ")
+    .replace(Processor, " ")
+    .replace(Spaces, " ")
+    .trim()
+
+/**
+ * When the last update ran.
+ *
+ * The state file names its snapshot by the second it was taken, and a name is not a time to
+ * anyone reading it, so it is read back as one in the phone's own zone. Anything else passes
+ * through: it is the server's identifier for the rollback anchor, and dropping it would lose
+ * the only thing that names it.
+ */
+fun updateTimestamp(
+    snapshot: String,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val parts = Snapshot.matchEntire(snapshot)?.groupValues?.drop(1)?.map(String::toInt) ?: return snapshot
+    return runCatching {
+        val (year, month, day) = parts.take(3)
+        val (hour, minute, second) = parts.drop(3)
+        ZonedDateTime
+            .of(LocalDate.of(year, month, day), LocalTime.of(hour, minute, second), ZoneOffset.UTC)
+            .withZoneSameInstant(zone)
+            .format(Stamp.withLocale(locale))
+    }.getOrDefault(snapshot)
+}
+
+/** A clock is quoted in GHz; the panel reports it in MHz. */
+fun gigahertz(mhz: BigDecimal): String = "${mhz.divide(megahertz, 2, RoundingMode.HALF_UP)} GHz"
 
 fun percent(value: BigDecimal?): String = value?.let { decimal(it) + "%" } ?: DASH
 
@@ -77,5 +137,22 @@ private fun gib(mebibytes: Int): BigDecimal =
     BigDecimal(mebibytes).divide(BigDecimal(1024), 1, RoundingMode.HALF_UP)
 
 internal const val DASH = "-"
+private val kilobyte = BigDecimal(1000)
+private val megabyte = BigDecimal(1_000_000)
+private val gigabyte = BigDecimal(1_000_000_000)
 private val kilobits = BigDecimal(1000)
+private val megahertz = BigDecimal(1000)
 private val megabits = BigDecimal(1_000_000)
+
+/** The snapshot's name, which is the second the update was taken at. */
+private val Snapshot = """(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?""".toRegex()
+
+/** A day, a month and the clock hour: enough to tell two updates apart, and no more. */
+private val Stamp = DateTimeFormatter.ofPattern("d MMM uuuu, h:mm a")
+
+private val Vendor =
+    Regex("""\b(advanced micro devices|amd|intel\(r\)|intel|genuineintel)\b""", RegexOption.IGNORE_CASE)
+private val Trademark = Regex("""\((?:r|c|tm)\)""", RegexOption.IGNORE_CASE)
+private val ThreadCount = Regex("""\b\d+-core\b""", RegexOption.IGNORE_CASE)
+private val Processor = Regex("""\bprocessor\b""", RegexOption.IGNORE_CASE)
+private val Spaces = Regex("""\s+""")
