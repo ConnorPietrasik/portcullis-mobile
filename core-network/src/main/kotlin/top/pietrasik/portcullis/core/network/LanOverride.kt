@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import okhttp3.Dns
-import okhttp3.OkHttpClient
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
@@ -30,11 +29,13 @@ class LanOverride(
 ) {
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val probe = LanProbe(InetSocketAddress(InetAddress.getByName(lanIp), port))
+    private val lanAddress = InetAddress.getByName(lanIp)
+    private val probe = LanProbe(InetSocketAddress(lanAddress, port))
     private val verdicts = LanVerdicts()
     private val executor = Executors.newSingleThreadExecutor()
 
-    private val dns = LanDns(domain, InetAddress.getByName(lanIp), ::reachable)
+    /** Resolves [domain] to the LAN address while it is reachable. Hand this to an OkHttpClient. */
+    val dns: Dns = LanDns(domain, lanAddress, ::reachable)
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -43,8 +44,6 @@ class LanOverride(
             }
         }
     }
-
-    fun client(): OkHttpClient = OkHttpClient.Builder().dns(dns).build()
 
     /** The verdict for the current network, or null if it has not been probed. Never blocks. */
     fun verdict(): Boolean? = connectivity.activeNetwork?.let(verdicts::lookup)

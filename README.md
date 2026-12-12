@@ -29,6 +29,7 @@ A `--tests` filter needs a module-scoped task: the aggregate `test` task takes n
 
 ### dev/device.sh
 Wirelessly adb-connect to your phone, and install, log, tap and screencap the APK - using the toolchain in `$DEVKIT`.
+`test` takes a fully-qualified class name: `dev/device.sh test top.pietrasik.portcullis.LanProbeDeviceTest`.
 ```
 dev/device.sh status                      # what adb can see right now
 dev/device.sh pair <ip:port> <code>       # wireless debugging pairing code, once per phone reboot
@@ -46,6 +47,7 @@ dev/device.sh test [class]                # instrumented tests; grants the LAN p
 
 `test` does not use `connectedDebugAndroidTest`: that uninstalls the app when it finishes, and with it the `ACCESS_LOCAL_NETWORK` grant the LAN probe needs.
 Wireless debugging is off after every reboot and both ports change each time the dialog opens, so after a reboot: `status`, `pair`, `connect`.
+A screencap of a secure surface - the biometric prompt - is black. That is the platform excluding it, not a crash: `dumpsys window` shows `BiometricPromptRoot` focused when the prompt is up.
 
 ### dev/openapi.sh
 Regenerates the API models in `:feature-panel` and `:feature-servitor` from the copies in `spec/`, then repairs what the generator gets wrong - see PLAN.md.

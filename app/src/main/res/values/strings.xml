@@ -1,12 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Portcullis</string>
+
     <string name="allow">Allow</string>
-    <string name="local_network_rationale">To fix NAT stuff</string>
+    <string name="local_network_rationale">Android 17 blocks an app from opening connections on the local network until it is allowed. Without it the app cannot tell whether it is home, and every request goes the long way round over your metered connection.</string>
+
+    <string name="sign_in">Sign in</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="totp">Authenticator code</string>
+    <string name="sign_in_bad_credentials">That username and password were not accepted.</string>
+    <string name="sign_in_bad_code">That code was not accepted.</string>
+    <string name="sign_in_rate_limited">Too many attempts. Wait, then try again.</string>
+    <string name="sign_in_server">The portal refused the sign-in.</string>
+    <string name="sign_in_unreachable">The server could not be reached.</string>
+
     <string name="unlock">Unlock</string>
     <string name="unlock_subtitle">Unlock your stored session</string>
-    <string name="store_test_session">Store test session</string>
-    <string name="forget">Forget</string>
-    <string name="availability">Biometrics: %1$s</string>
-    <string name="session_state">Session: %1$s</string>
+    <string name="locked_explanation">The stored session is encrypted under a key that only opens with your fingerprint or device PIN.</string>
+    <string name="vault_locked">The session key is locked. Unlock it, then sign in again.</string>
+
+    <string name="portcullis">Portcullis</string>
+    <string name="servitor">Servitor</string>
+    <string name="sign_out">Sign out</string>
+    <string name="reachability_home">Home — requests go to the LAN address</string>
+    <string name="reachability_public">Away — requests go to the public address</string>
+    <string name="reachability_unknown">Reachability not probed yet</string>
+    <string name="lan_address">LAN address %1$s</string>
 </resources>

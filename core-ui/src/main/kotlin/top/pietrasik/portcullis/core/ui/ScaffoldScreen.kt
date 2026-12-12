@@ -2,6 +2,7 @@ package top.pietrasik.portcullis.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -12,8 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+/** The body every screen sits in: an edge-to-edge surface, a title, and room to breathe. */
 @Composable
-fun ScaffoldScreen(title: String, detail: String) {
+fun ScaffoldScreen(title: String, body: @Composable ColumnScope.() -> Unit) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -23,7 +25,7 @@ fun ScaffoldScreen(title: String, detail: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(text = title, style = MaterialTheme.typography.headlineMedium)
-            Text(text = detail, style = MaterialTheme.typography.bodyMedium)
+            body()
         }
     }
 }

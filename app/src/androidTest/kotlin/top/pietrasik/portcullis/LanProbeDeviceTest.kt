@@ -2,6 +2,7 @@ package top.pietrasik.portcullis
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,7 +39,7 @@ class LanProbeDeviceTest {
         val override = LanOverride(context, "pietrasik.top", BuildConfig.LAN_SERVER_IP)
 
         val request = Request.Builder().url("https://panel.pietrasik.top/").build()
-        override.client().newCall(request).execute().use { response ->
+        OkHttpClient.Builder().dns(override.dns).build().newCall(request).execute().use { response ->
             assertTrue("got ${response.code}", response.code in setOf(302, 401))
         }
     }

@@ -1,0 +1,50 @@
+package top.pietrasik.portcullis.core.ui
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+/**
+ * The palette is the launcher icon's, sampled from the art rather than chosen beside it: fire at
+ * #3F0D77 over stone at #32313A, #0A0612 at the dark end. Both are lifted here to where they work
+ * as a Material3 scheme, so the icon and the app are one identity.
+ *
+ * Fixed rather than taken from the wallpaper. Dynamic colour is off by decision, not by oversight.
+ */
+
+/** The fire, lifted until it is legible on a pale surface. */
+private val FireLight = Color(0xFF4A1D8F)
+
+/**
+ * The fire lifted until it reads on near-black. Pastel is the wrong end of this: the icon's fire is
+ * saturated against stone, and washed-out lavender is the wallpaper palette this app rejects.
+ */
+private val Ember = Color(0xFFA970FF)
+
+/** Stone, lifted for the same reason. */
+private val StoneLight = Color(0xFF4E4A5A)
+
+val PortcullisLight: ColorScheme = lightColorScheme(
+    primary = FireLight,
+    secondary = StoneLight,
+)
+
+val PortcullisDark: ColorScheme = darkColorScheme(
+    primary = Ember,
+    secondary = Color(0xFFCBC4D8),
+)
+
+@Composable
+fun PortcullisTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) PortcullisDark else PortcullisLight,
+        content = content,
+    )
+}

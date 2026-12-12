@@ -10,6 +10,8 @@ agp = "9.5.3"
 # No module applies kotlin-android; Gradle aligns KGP to the compose compiler.
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
+# Compose-only navigation whose back stack the app owns. 1.3.0 is alpha.
+nav3 = "1.2.2"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 biometric = "1.4.0"
@@ -32,6 +34,9 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+# Keys are @Serializable: rememberNavBackStack saves the stack through a PolymorphicSerializer.
+androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "nav3" }
+androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "nav3" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }

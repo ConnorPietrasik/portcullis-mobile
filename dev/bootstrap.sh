@@ -103,7 +103,8 @@ fi
 
 missing=()
 for pkg in "${SDK_PACKAGES[@]}"; do
-  "$SDKMANAGER" --list_installed 2>/dev/null | grep -qxF "  $pkg" || missing+=("$pkg")
+  # sdkmanager prints '/' where the install id has ';'.
+  "$SDKMANAGER" --list_installed 2>/dev/null | grep -qxF "  ${pkg/;//}" || missing+=("$pkg")
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
   say "installing ${missing[*]}"

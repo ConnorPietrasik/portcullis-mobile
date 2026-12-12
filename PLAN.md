@@ -86,8 +86,8 @@ Installed to `/dockerx/devkit`, outside the repo — README.md covers the layout
 
 | | | |
 |---|---|---|
-| JDK | **27** | current feature release; only runs build tooling |
-| Gradle | **9.9.3** | coupled to the JDK, see below |
+| JDK | **27** | the newest GA release; only runs build tooling |
+| Gradle | **9.9.4** | coupled to the JDK, see below |
 | AGP | **9.5.3** | current stable; max API 37 |
 | Kotlin | **2.5.0** | pinned by the compose-compiler plugin — AGP 9 has built-in Kotlin, no `kotlin-android` |
 | Compose BOM | **2026.12.00** | Compose 1.13.1 |
@@ -98,10 +98,13 @@ Installed to `/dockerx/devkit`, outside the repo — README.md covers the layout
 | kotlinx-serialization | **1.13.0** | the generated models are `@Serializable` |
 | coroutines | **1.11.0** | the `-android` flavor, so a consumer never hits a missing Main dispatcher |
 | JUnit | **6.1.3** | Jupiter, via `useJUnitPlatform()` |
+| navigation3 | **1.2.2** | the newest stable; 1.3.0 is alpha |
 
 OpenAPI Generator (**7.28.0**) generates the models, and is pinned in `dev/toolchain.env` beside the other build tools rather than in the catalog: it is run by hand, not on every build.
 
 Gradle can only run on JVM 27 from 9.8.0, so AGP 9.5.3's default Gradle 9.6.0 cannot run on the current JDK; AGP sets no JDK ceiling, so current Gradle is the pair that admits it. Fallback if it misbehaves: 9.8.x + JDK 27, then 9.6.0 + JDK 25.
+
+JDK 27 is the ceiling, not a lag: JDK 28 is in rampdown with GA in March 2027, and Gradle 9.9.4 states that JVM 28 and later cannot run it. Everything else in the table is the newest stable — the newer things that exist are alphas, RCS and milestones (AGP 9.6.0-alpha09, activity-compose 1.14.0-alpha03, lifecycle 2.12.0-alpha07, JUnit 6.2.0-M1), which is what "nothing to bump" looks like here rather than a stale pin. The one that was stale — Gradle 9.9.3 against 9.9.4, released the day after the pins were checked — is now current.
 
 `compileSdk` takes a minor level, in every module:
 
@@ -196,7 +199,7 @@ A union is a fourth weak spot, of a different kind: the generator merges an `any
 
 Models land in the feature module that owns the service, since `:core-*` must not know which product it serves. Hand-written code for a feature lives beside — never inside — the generated `models/` package, which is the only thing `dev/openapi.sh` wipes.
 
-No generated API classes. The generated `ApiClient` routes a 304 into its `ServerError` branch, and the gen endpoints answer 304 on every idle tick, so the overview screen would throw on its first idle poll. `:core-network` already owns the OkHttp client, the DNS override and the cookie jar; the generated one takes a bare `Call.Factory` and wants neither. Requests, the 304 rule and error mapping stay ours.
+No generated API classes. The generated `ApiClient` routes a 304 into its `ServerError` branch, and the gen endpoints answer 304 on every idle tick, so the overview screen would throw on its first idle poll. `:app` assembles one client that already carries the DNS override and the session cookie jar; the generated one takes a bare `Call.Factory` and wants neither. Requests, the 304 rule and error mapping stay ours.
 
 ### The request layer
 
@@ -214,6 +217,12 @@ Base URLs come from the app, since neither document declares a `servers` block. 
 
 Home is reachability plus navigation. The panel's own Overview polls six endpoints, the fastest every 2–3s, and reproducing it would drag the polling and ETag machinery into the first UI phase on a metered link. Stats get their own screen.
 
+### A Compose field is not an autofill target until it says so
+
+Autofill in Compose is opt-in per field, through a `contentType` on the modifier: `ContentType.Username` and `ContentType.Password` on the sign-in form. A field without one is invisible to the credential manager, which then fills whichever field it can reach — a password typed into the username box is what that looks like from the phone. `OutlinedSecureTextField` is not the culprit, and going back to `PasswordVisualTransformation` would not have fixed it; the missing semantic is.
+
+The TOTP field gets no content type. `ContentType.SmsOtpCode` means an SMS code, not an authenticator one.
+
 ### The launcher icon
 
 `res/mipmap/ic_launcher.xml` is an adaptive icon. The background is a raster fire at five densities; the foreground is one VectorDrawable holding the stone gateway and the gate. They share a layer on purpose — a launcher parallaxes the two independently, so splitting them would slide the gate out of its arch.
@@ -225,6 +234,14 @@ A `<path>` with `strokeColor` and no `fillColor` gets filled, so a closed stroke
 The gate's uprights run up into the arch and are trimmed to the opening by a `clip-path`, which is what lets the lattice follow the curve.
 
 `IconRenderDeviceTest` draws the real drawables on the phone and asserts pixels. Every failure above is invisible off-device — a preview renderer reads a stroke as a stroke, Android does not — so trust that test over any local rendering.
+
+### The palette is the icon's
+
+`PortcullisTheme` in `:core-ui` is the only source of colour. Its values are the icon's — fire `#3F0D77` over stone `#32313A`, `#0A0612` at the dark end — lifted until they work as a Material3 scheme, so an identity chosen once in the artwork is not chosen again in code.
+
+Dynamic colour is off. One user, and the wallpaper-derived pastel palettes are the look this app is not going for; `SystemBarStyle.auto` follows the theme rather than hardcoding light, and `values-night` exists because a light-only window theme flashes white on a cold start in dark mode.
+
+Per-feature accents are deferred until a screen needs one. The mechanism is wrapping an entry's content in `MaterialTheme(colorScheme = ...)`, which Nav3 already scopes per destination, and a palette belongs in the `:feature-*` module that owns the product — `:core-*` never learns which is which.
 
 ### LAN DNS override: match the domain, not a hostname list
 
@@ -292,7 +309,25 @@ Two Keystore facts the code depends on:
 
 Saving is a key operation like loading, so `save()` fails the same way when the window is shut. The window is 300s from the last authentication, so one prompt covers an episode including the login's save; prompting separately at save time was rejected as annoying, at the cost of a phone picked up while unlocked staying readable for five minutes.
 
+A first sign-in is the case with no earlier prompt to cover it. The cookie jar persists inside the HTTP call, so a shut window surfaces as a refused save from the middle of `firstFactor`; the sign-in screen reports that as unfinished rather than wrong, keeps the fields, and offers the prompt. A device that cannot authenticate at all gets an ungated vault, because a gated key there could never open.
+
+**Phase 5 inherits that boundary with a different trigger.** Authelia's session cookie is refreshed as it nears expiry — `inactivity: 30d` and `expiration: 30d` in the edge config — so an ordinary poll can answer `Set-Cookie` and reach `save()` with the window shut. A poll must not fail because the on-disk copy could not be written: the session the jar holds in memory is valid, and only the copy at rest is stale. Wherever the persist lands, it stops being able to break the request that triggered it.
+
 `Locked` and `Absent` stay distinct: reporting a locked session as absent costs a password and TOTP when a fingerprint would have been enough.
+
+A locked cold start prompts by itself rather than waiting to be tapped, so opening the app is the one place a prompt appears — and often not even there, because a key accepting `AUTH_DEVICE_CREDENTIAL` is satisfied by unlocking the phone. What the window never does is prompt on a timer: it is measured from the last authentication, and requests do not touch the key at all, since the jar decrypts once and serves from memory. The longer the window, the longer a phone picked up while unlocked stays readable, so 300s stays.
+
+### Navigation 3, and the composition root in `:app`
+
+Navigation is `androidx.navigation3`, not `navigation-compose`. Both are stable (1.2.2 and 2.10.2, checked December 2026) and about the same weight — neither drags in Fragments or Views — so the choice is about who owns the back stack. Navigation 3 hands it to the app as a list, which is the shape this app wants: the destination set is conditional (a locked vault, an empty one and a signed-in session are different apps), and long-lived entries (a session, a VNC stream) need the app to decide when one leaves the stack rather than express that as `popUpTo` options. `navigation-compose` stays the fallback if the back-handler edge cases below ever bite.
+
+Keys are `@Serializable` because `rememberNavBackStack` saves the stack through a `PolymorphicSerializer`, and a key that is not serializable throws on the first rotation — not at navigation time, so a test that never rotates never sees it. Signing in is deliberately not a key: it is app state, and nothing behind the gate is reachable without a session.
+
+Predictive back is the known weak spot, and mostly around *nested* `NavDisplay`s (b/501464529) — this app has exactly one `NavDisplay` and no nested graphs.
+
+Dependency injection is a hand-written graph in `:app` — `AppGraph` builds the client, the jar, the vault and both API clients, and nothing else does. Hilt is not an option until upstream fixes it: 2.61 bundles a `kotlin-metadata-jvm` that caps at 2.4.0, so it fails against this project's Kotlin 2.5.0 (google/dagger#5415, open), and it would add KSP as another pin in `dev/toolchain.env`. The graph is under twenty bindings, which is where manual injection stops costing anything.
+
+One `OkHttpClient`, built once: the LAN DNS override, the session cookie jar and every request share it. `LanOverride` exposes its `Dns` and stops building clients, because a second client is a second, separately unauthenticated identity.
 
 ### Unlocking
 
@@ -302,12 +337,16 @@ Saving is a key operation like loading, so `save()` fails the same way when the 
 
 Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before phase 1.
 
+Phase 5 is the first screen that can fail, so the loading, empty and error treatment it needs lands in `:core-ui` rather than being invented by the feature that hits it: six polled endpoints each have a way to be down, and a treatment per screen is a treatment to retrofit six times.
+
+Phase 4's sign-out has never run on a phone — it logs out at the portal, clears the vault and drops to the gate. The first sign-out is its first test.
+
 - [x] 0. Prove out the toolchain and wireless adb loop
 - [x] 1. `:core-network` (mostly JVM unit tests)
 - [x] 2. `:core-auth` — client, cookie jar, vault and unlock prompt, verified on the phone
 - [x] 3. Generated models from both `openapi.json` files, plus the `Json` config and the request layer in `:core-network`
-- [ ] 4. Nav scaffold and the home screen
-- [ ] 5. Portcullis overview screen, read-only
+- [x] 4. Nav scaffold, the sign-in screen and the home screen
+- [ ] 5. Portcullis overview screen, read-only — and a refused session persist must not fail the request that hit it
 - [ ] 6. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
 - [ ] 7. Servitor UI and background service
 - [ ] 8. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)
