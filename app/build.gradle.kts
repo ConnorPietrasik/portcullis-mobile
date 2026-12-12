@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 android {
@@ -52,6 +54,15 @@ dependencies {
     implementation(project(":core-ui"))
     implementation(project(":feature-panel"))
     implementation(project(":feature-servitor"))
+
+    implementation(libs.dagger.hilt.android)
+    ksp(libs.dagger.hilt.compiler)
+    constraints {
+        // Dagger 2.61 reads Kotlin metadata up to 2.4.0 at most (google/dagger#5415), so the
+        // processor's copy is tied to the Kotlin version in use — the workaround the issue
+        // recommends.
+        add("ksp", libs.kotlin.metadata.jvm)
+    }
 
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)

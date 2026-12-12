@@ -8,6 +8,28 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - Always prefer more up-to-date methods / tools; it is currently the end of 2026.
 - Anything version-specific gets checked against the artifact or a source before it's written down
 
+## Constraints
+
+- API 37 is the floor. No legacy support / fallbacks: nothing older installs.
+- The cellular link is metered. Poll intervals, ETags and cancelling a request when its screen goes away are all for that reason.
+- Portcullis, Servitor and the edge config are ours. "The server would need to change" is a to-do in a repo next door, never a constraint on this app.
+- There is no emulator.
+- Stub the intricate parts (chunked uploads, metering, SSE reconnect on `Last-Event-ID`) and give the real server a careful manual pass.
+- Write test fixtures to `context.cacheDir`, never external storage, with a hard byte limit in the harness. Servitor's blobstore is on the server's disk and the services have no caps by design, so a client bug that fills it takes down running sessions.
+
+## Structure
+
+- `:core-*` must never know which product it is serving, and `:feature-*` never touches credentials directly, only via `:core-auth`. Any feature is liftable into a standalone APK by swapping out `:app`.
+- One `OkHttpClient` for the whole app: the DNS override, the cookie jar and every request share it.
+- DI is Hilt over KSP. `@Module`s live in `:app`; a class that only needs `@Inject constructor` wants nothing but `javax.inject` on its classpath, and a module that grows its own bindings takes the Hilt plugin and KSP with it.
+
+## Rejected
+
+- **A WebView**, for any screen. It uses system DNS, so `okhttp3.Dns` does not apply to it, and `shouldInterceptRequest` cannot intercept a WebSocket. If the Authelia portal ever proves undrivable from OkHttp, adding an `identity_providers:` section is a config change on a service we run, and cheaper.
+- **`EncryptedSharedPreferences`**: Jetpack Security deprecated every API in 1.1.0 and that is its final release.
+- **kapt**: incompatible with AGP 9's built-in Kotlin, so KSP is the only processor path.
+- **`navigation-compose`**, for as long as there is one `NavDisplay`: predictive back is the known weak spot around nested graphs (b/501464529), and it is the fallback if nested graphs ever become necessary.
+
 ## Comments / Docs
 - Write for a reader who has the file but not the conversation that produced it. Anything that only makes sense to someone who was here gets deleted.
 - Comments / docs must be terse and only where really needed.

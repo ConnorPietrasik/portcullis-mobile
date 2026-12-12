@@ -23,8 +23,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.pietrasik.portcullis.core.auth.Authelia
 import top.pietrasik.portcullis.core.auth.LoginStep
 import top.pietrasik.portcullis.core.auth.Refusal
+import top.pietrasik.portcullis.core.auth.SessionCookieJar
 import top.pietrasik.portcullis.core.auth.SessionLockedException
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 
@@ -38,7 +40,8 @@ import top.pietrasik.portcullis.core.ui.ScaffoldScreen
  */
 @Composable
 internal fun LoginScreen(
-    graph: AppGraph,
+    authelia: Authelia,
+    cookies: SessionCookieJar,
     onSignedIn: () -> Unit,
     onUnlock: () -> Unit,
 ) {
@@ -59,8 +62,8 @@ internal fun LoginScreen(
         scope.launch {
             val attempt = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (awaitingCode) graph.authelia.secondFactorTotp(code)
-                    else graph.authelia.firstFactor(username, password.text.toString(), true)
+                    if (awaitingCode) authelia.secondFactorTotp(code)
+                    else authelia.firstFactor(username, password.text.toString(), true)
                 }
             }
             busy = false
@@ -69,7 +72,7 @@ internal fun LoginScreen(
                     // The jar saves inside the call, so a window that shut mid-sign-in leaves the
                     // session valid here and missing at rest: unfinished, not wrong.
                     vaultLocked = step is LoginStep.Authenticated &&
-                        graph.cookies.persistFailure is SessionLockedException
+                        cookies.persistFailure is SessionLockedException
                     failure = null
                     when (step) {
                         // A password alone leaves the session at level 1, which the edge rejects.

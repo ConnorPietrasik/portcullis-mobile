@@ -19,7 +19,7 @@ import top.pietrasik.portcullis.feature.panel.models.UpdateReport
  * changes the server.
  *
  * The requests are hand-written rather than generated because the generated `ApiClient` routes a
- * 304 into its error branch — see PLAN.md. None of these six revalidates: the ETag/304 support in
+ * 304 into its error branch. None of these six revalidates: the ETag/304 support in
  * the spec is on the gen endpoints, so there is no etag to hand back here.
  */
 class PanelApi(private val api: ApiClient, base: HttpUrl) {

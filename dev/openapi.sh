@@ -51,7 +51,7 @@ SOURCES=(
 # absent field indistinguishable from a null one: the spec's `required` list
 # is what separates them, so a default goes only on a field the document
 # lists as optional — dropping a required-nullable key is a contract violation
-# and must decode to an exception, not to a silent null. See PLAN.md.
+# and must decode to an exception, not to a silent null.
 repair() { # repair <generated root> <spec path>
   find "$1" -name '*.kt' -print0 | xargs -0 -r perl -0pi -e '
     s/\@Contextual (?!(\@SerialName\(value = "[^"]*"\)\s*\n\s*val \x60?\w+\x60?: )?java\.math\.BigDecimal)//g;
@@ -68,7 +68,7 @@ repair() { # repair <generated root> <spec path>
     for my $part (@parts) {
       exit 1 unless $part =~ /\@Contextual (?:(?:\@SerialName\(value = "[^"]*"\)\s*\n\s*val \x60?\w+\x60?: )?java\.math\.BigDecimal)/;
     }
-  ' || { echo "repair left an @Contextual the repair does not understand in $1 — the generator's output changed; see PLAN.md" >&2; exit 1; }
+  ' || { echo "repair left an @Contextual the repair does not understand in $1 — the generator's output changed; see the comment above repair()" >&2; exit 1; }
   # An empty class is a union the generator collapsed; references to it become
   # JsonElement, and the class itself goes. Import lines are left alone here —
   # the pass below drops them as same-package imports.
@@ -136,7 +136,7 @@ repair() { # repair <generated root> <spec path>
       die "$class.$prop is not a map of enums after the repair"
         unless $_ =~ m{${field}\s+kotlin\.collections\.Map<kotlin\.String, [^=\n]+>(\s*=\s*[^\n]+)?,?\s*$}m;
     }
-  ' || { echo "repair could not retype a map of enums in $1 — the generator's output changed; see PLAN.md" >&2; exit 1; }
+  ' || { echo "repair could not retype a map of enums in $1 — the generator's output changed; see the comment above repair()" >&2; exit 1; }
   # Nullable fields get `= null` only where the document marks them optional:
   # a `required` property may still be nullable, and a payload that drops its
   # key is a contract violation the client must not paper over with a silent
@@ -162,7 +162,7 @@ repair() { # repair <generated root> <spec path>
         : "\@SerialName(value = \"$1\")\n$2") . $3}ge;
   '
   if grep -rqE 'kotlin\.Any|HashMap<String' "$1"; then
-    echo "repair left free-form output unhandled in $1 — the generator's output changed; see PLAN.md" >&2
+    echo "repair left free-form output unhandled in $1 — the generator's output changed; see the comment above repair()" >&2
     exit 1
   fi
 }

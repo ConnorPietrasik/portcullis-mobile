@@ -12,6 +12,10 @@ import org.junit.runner.RunWith
 // Android's vector renderer is not obliged to read a path the way a design tool does: a
 // stroke-only path gets filled, which covered the arch opening and left a dark slab. Nothing
 // off-device catches that, so the icon is drawn here and its pixels asserted.
+//
+// An adaptive layer is 108dp but only the inner 72dp survives masking, so all geometry lives
+// inside that window. Building across the full 108dp puts the arch in the parallax bleed and the
+// launcher shows two slivers of stone at the edges.
 @RunWith(AndroidJUnit4::class)
 class IconRenderDeviceTest {
 

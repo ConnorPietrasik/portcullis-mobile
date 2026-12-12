@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.delay
+import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 
 /**
@@ -22,16 +23,16 @@ import top.pietrasik.portcullis.core.ui.ScaffoldScreen
  */
 @Composable
 internal fun HomeScreen(
-    graph: AppGraph,
+    lan: LanOverride,
     onOpen: (NavKey) -> Unit,
     onSignOut: () -> Unit,
 ) {
     // verdict() reads a cache the network callback fills, so polling it costs nothing; the probe
     // itself runs when the network changes, not here.
-    var verdict by remember { mutableStateOf(graph.lan.verdict()) }
+    var verdict by remember { mutableStateOf(lan.verdict()) }
     LaunchedEffect(Unit) {
         while (true) {
-            verdict = graph.lan.verdict()
+            verdict = lan.verdict()
             delay(VERDICT_POLL_MS)
         }
     }

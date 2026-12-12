@@ -2,6 +2,12 @@ package top.pietrasik.portcullis
 
 import android.app.Application
 import android.content.Context
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -14,67 +20,106 @@ import top.pietrasik.portcullis.core.auth.UnlockAvailability
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.feature.panel.PanelApi
+import javax.inject.Inject
+import javax.inject.Singleton
 
-/**
- * The composition root, and the only place that knows which products the app serves.
- *
- * One [OkHttpClient] serves every service: the LAN DNS override and the session cookie jar both
- * live on it, and the session *is* the cookie that jar holds, so a second client would be a
- * second, separately unauthenticated identity.
- */
+/** The Application, and the only thing that starts the LAN probe. */
+@HiltAndroidApp
 class PortcullisApp : Application() {
 
-    lateinit var graph: AppGraph
-        private set
+    @Inject
+    lateinit var lan: LanOverride
 
     override fun onCreate() {
         super.onCreate()
-        graph = AppGraph(this).also { it.lan.start() }
+        lan.start()
     }
 }
 
-class AppGraph(context: Context) {
+/**
+ * Every binding, and the only place that names a product or its host.
+ *
+ * These are `@Provides` rather than `@Inject constructor` because the arguments worth deciding are
+ * policy — which host an API talks to, whether the vault's key asks for a biometric.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
 
     // A device with no screen lock can never satisfy a gated key, so the session is stored
     // ungated there rather than not at all. DEV_UNLOCK ungates it on purpose: a prompt nobody is
     // watching for has no one to answer it.
-    private val gated = !BuildConfig.DEV_UNLOCK &&
-        SessionUnlock.availability(context) == UnlockAvailability.Available
+    @Provides
+    @Singleton
+    fun sessionStore(@ApplicationContext context: Context): KeystoreSessionStore =
+        KeystoreSessionStore(
+            context,
+            requireUnlock = !BuildConfig.DEV_UNLOCK &&
+                SessionUnlock.availability(context) == UnlockAvailability.Available,
+        )
 
-    val vault = KeystoreSessionStore(context, requireUnlock = gated)
-    val cookies = SessionCookieJar(vault)
-    val lan = LanOverride(context, DOMAIN, BuildConfig.LAN_SERVER_IP)
+    @Provides
+    @Singleton
+    fun sessionCookies(vault: KeystoreSessionStore): SessionCookieJar = SessionCookieJar(vault)
 
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .dns(lan.dns)
-        .cookieJar(cookies)
-        .build()
-
-    val authelia = Authelia(PORTAL, http)
-    val api = ApiClient(http)
-    val panel = PanelApi(api, PANEL_API)
+    @Provides
+    @Singleton
+    fun lan(@ApplicationContext context: Context): LanOverride =
+        LanOverride(context, DOMAIN, BuildConfig.LAN_SERVER_IP)
 
     /**
-     * Ends the session here and at the portal. The portal being unreachable is an ordinary
-     * outcome: the local session goes either way.
+     * One client for every service: the DNS override and the cookie jar both live on it, and the
+     * session *is* the cookie that jar holds, so a second client would be a second, separately
+     * unauthenticated identity.
      */
-    suspend fun signOut() = withContext(Dispatchers.IO) {
+    @Provides
+    @Singleton
+    fun httpClient(lan: LanOverride, cookies: SessionCookieJar): OkHttpClient =
+        OkHttpClient.Builder()
+            .dns(lan.dns)
+            .cookieJar(cookies)
+            .build()
+
+    @Provides
+    @Singleton
+    fun authelia(http: OkHttpClient): Authelia = Authelia(PORTAL, http)
+
+    @Provides
+    @Singleton
+    fun api(http: OkHttpClient): ApiClient = ApiClient(http)
+
+    @Provides
+    @Singleton
+    fun panel(api: ApiClient): PanelApi = PanelApi(api, PANEL_API)
+
+    /** Every routed hostname ends in this, which is the only thing the override matches on. */
+    const val DOMAIN = "pietrasik.top"
+
+    /** Authelia's portal, at the host Traefik routes to it. */
+    val PORTAL = "https://auth.$DOMAIN".toHttpUrl()
+
+    /** The panel's API. Host-only bind behind the edge, so the same suffix rule reaches it. */
+    val PANEL_API = "https://panel.$DOMAIN/api/".toHttpUrl()
+}
+
+/**
+ * Ends the session here and at the portal. The portal being unreachable is an ordinary outcome:
+ * the local session goes either way.
+ */
+@Singleton
+class SignOut @Inject constructor(
+    private val authelia: Authelia,
+    private val cookies: SessionCookieJar,
+) {
+
+    suspend operator fun invoke() = withContext(Dispatchers.IO) {
         try {
             authelia.logout()
         } catch (_: Exception) {
             // Nothing to recover: the cookie is gone from the device regardless.
         }
-        vault.clear()
-    }
-
-    companion object {
-        /** Every routed hostname ends in this, which is the only thing the override matches on. */
-        const val DOMAIN = "pietrasik.top"
-
-        /** Authelia's portal, at the host Traefik routes to it. */
-        val PORTAL = "https://auth.$DOMAIN".toHttpUrl()
-
-        /** The panel's API. Host-only bind behind the edge, so the same suffix rule reaches it. */
-        val PANEL_API = "https://panel.$DOMAIN/api/".toHttpUrl()
+        // The jar's own forget(), not the vault's clear(): the session in memory has to go with
+        // the copy at rest, or the client keeps sending a cookie that signed out.
+        cookies.forget()
     }
 }

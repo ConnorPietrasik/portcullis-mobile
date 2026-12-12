@@ -1,5 +1,5 @@
 # Portcullis Mobile
-An Android app for Portcullis and Servitor - our self-hosted services, both served behind one reverse proxy. See PLAN.md for the design, decisions and the phased approach to building it.
+An Android app for Portcullis and Servitor - our self-hosted services, both served behind one reverse proxy. AGENTS.md carries the constraints and the rejected alternatives; NOTES.md what the unbuilt pieces need.
 
 ## Toolchain
 The Android toolchain consists of lots of moving parts (JDK, Gradle, Android SDK, AGP, Kotlin compiler) that don't work with each other and change often. The `dev/` scripts pin them to compatible versions, and install them to `$DEVKIT`, so we don't commit about 4GB of third party software.
@@ -51,7 +51,7 @@ Wireless debugging is off after every reboot and both ports change each time the
 A screencap of a secure surface - the biometric prompt - is black. That is the platform excluding it, not a crash: `dumpsys window` shows `BiometricPromptRoot` focused when the prompt is up.
 
 ### dev/openapi.sh
-Regenerates the API models in `:feature-panel` and `:feature-servitor` from the copies in `spec/`, then repairs what the generator gets wrong - see PLAN.md.
+Regenerates the API models in `:feature-panel` and `:feature-servitor` from the copies in `spec/`, then repairs what the generator gets wrong - the reasons are in the script's own comments, above `repair()`.
 ```
 dev/openapi.sh                regenerate both
 dev/openapi.sh --check        fail if spec/ differs from the sibling checkouts, or the committed models are stale
@@ -66,7 +66,16 @@ Sourced by the other dev/ scripts, this is how JAVA_HOME, ANDROID_HOME and GRADL
 ## The app
 The Android app builds to `top.pietrasik.portcullis.dev` (so it doesn't overwrite a prod app on the phone), and supports API 37+, compiled against 37.1. We only test on a Galaxy S24+, Android 17 & OneUI 9.
 
-The Gradle modules are listed in PLAN.md.
+The modules:
+
+```
+:app                shell, nav, DI - the only thing that builds an APK
+:core-network       OkHttp client + custom Dns override, LAN reachability probe
+:core-auth          Authelia login flow, session persistence, biometric unlock
+:core-ui            theme, nav scaffold, offline/error screens
+:feature-panel      Portcullis, generated from panel-api's schema
+:feature-servitor   Servitor, generated from its schema
+```
 
 ### Dev mode
 

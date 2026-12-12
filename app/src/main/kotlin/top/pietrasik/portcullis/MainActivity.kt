@@ -27,17 +27,41 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import top.pietrasik.portcullis.core.auth.Authelia
+import top.pietrasik.portcullis.core.auth.KeystoreSessionStore
+import top.pietrasik.portcullis.core.auth.SessionCookieJar
 import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.StoredSession
+import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private val graph: AppGraph get() = (application as PortcullisApp).graph
+    @Inject
+    lateinit var vault: KeystoreSessionStore
+
+    @Inject
+    lateinit var lan: LanOverride
+
+    @Inject
+    lateinit var authelia: Authelia
+
+    @Inject
+    lateinit var cookies: SessionCookieJar
+
+    @Inject
+    lateinit var panel: PanelApi
+
+    @Inject
+    lateinit var signOut: SignOut
 
     private var session by mutableStateOf<StoredSession>(StoredSession.Absent)
 
@@ -62,23 +86,28 @@ class MainActivity : ComponentActivity() {
 
         // Registered during creation: the Activity Result API refuses later than this.
         unlock = SessionUnlock.register(this) { result ->
-            if (result.isSuccess()) session = graph.vault.read()
+            if (result.isSuccess()) session = vault.read()
         }
-        session = graph.vault.read()
+        session = vault.read()
 
         setContent {
-            PortcullisTheme {
-                Gate(
-                    graph = graph,
-                    session = session,
-                    onUnlock = {
-                        unlock.launch(
-                            title = getString(R.string.app_name),
-                            subtitle = getString(R.string.unlock_subtitle),
-                        )
-                    },
-                    onSessionRead = { session = graph.vault.read() },
+            val onSessionRead = { session = vault.read() }
+            val onUnlock = {
+                unlock.launch(
+                    title = getString(R.string.app_name),
+                    subtitle = getString(R.string.unlock_subtitle),
                 )
+            }
+
+            PortcullisTheme {
+                // What the session state allows: a locked vault offers the prompt, an empty one
+                // offers the portal, and an open one gets the app.
+                when (session) {
+                    is StoredSession.Ready -> SignedIn(lan, panel, signOut, onSessionRead)
+                    StoredSession.Locked -> LockedScreen(onUnlock)
+                    StoredSession.Absent, StoredSession.Unusable ->
+                        LoginScreen(authelia, cookies, onSessionRead, onUnlock)
+                }
                 if (!lanGranted) {
                     AlertDialog(
                         onDismissRequest = {},
@@ -97,25 +126,6 @@ class MainActivity : ComponentActivity() {
     private fun grantedLanPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
             PackageManager.PERMISSION_GRANTED
-}
-
-/**
- * What the session state allows: a locked vault offers the prompt, an empty one offers the portal,
- * and an open one gets the app.
- */
-@Composable
-private fun Gate(
-    graph: AppGraph,
-    session: StoredSession,
-    onUnlock: () -> Unit,
-    onSessionRead: () -> Unit,
-) {
-    when (session) {
-        is StoredSession.Ready -> SignedIn(graph, onSessionRead)
-        StoredSession.Locked -> LockedScreen(onUnlock)
-        StoredSession.Absent, StoredSession.Unusable ->
-            LoginScreen(graph = graph, onSignedIn = onSessionRead, onUnlock = onUnlock)
-    }
 }
 
 @Composable
@@ -137,7 +147,12 @@ private fun LockedScreen(onUnlock: () -> Unit) {
 }
 
 @Composable
-private fun SignedIn(graph: AppGraph, onSessionRead: () -> Unit) {
+private fun SignedIn(
+    lan: LanOverride,
+    panel: PanelApi,
+    signOut: SignOut,
+    onSessionRead: () -> Unit,
+) {
     // The stack belongs to the app and starts at Home: signing in is what put us here, so there
     // is nothing behind it worth going back to.
     val backStack = rememberNavBackStack(Home)
@@ -149,11 +164,11 @@ private fun SignedIn(graph: AppGraph, onSessionRead: () -> Unit) {
         entryProvider = entryProvider {
             entry<Home> {
                 HomeScreen(
-                    graph = graph,
+                    lan = lan,
                     onOpen = { key: NavKey -> backStack.add(key) },
                     onSignOut = {
                         scope.launch {
-                            graph.signOut()
+                            signOut()
                             onSessionRead()
                         }
                     },
@@ -163,12 +178,12 @@ private fun SignedIn(graph: AppGraph, onSessionRead: () -> Unit) {
                 // Sections can see the same refusal in one frame; only the first signs out.
                 var signingOut by remember { mutableStateOf(false) }
                 PanelScreen(
-                    api = graph.panel,
+                    api = panel,
                     onSessionGone = {
                         if (!signingOut) {
                             signingOut = true
                             scope.launch {
-                                graph.signOut()
+                                signOut()
                                 onSessionRead()
                             }
                         }

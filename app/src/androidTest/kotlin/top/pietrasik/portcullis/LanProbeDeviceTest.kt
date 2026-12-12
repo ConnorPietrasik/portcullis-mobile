@@ -11,8 +11,8 @@ import org.junit.runner.RunWith
 import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.network.LanProbe
 
-// Phase 1's probe, on real Wi-Fi. The permission assertion is here because without it a
-// blocked connect and a dead server are the same timeout.
+// The permission assertion is here because without it a blocked connect and a dead
+// server are the same timeout.
 @RunWith(AndroidJUnit4::class)
 class LanProbeDeviceTest {
 
