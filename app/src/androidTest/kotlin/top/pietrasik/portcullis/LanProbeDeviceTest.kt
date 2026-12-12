@@ -30,15 +30,37 @@ class LanProbeDeviceTest {
         assertTrue(LanProbe(BuildConfig.LAN_SERVER_IP).reachable())
     }
 
+    // The verdict is what the DNS override and the home screen both read, and it lives in a cache
+    // that only the executor writes to, so the round trip is worth driving for real.
+    @Test
+    fun theOverrideEndsUpSayingHome() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val override = LanOverride(context, AppModule.DOMAIN, BuildConfig.LAN_SERVER_IP)
+        // The probe that fills the cache runs from start()'s network callback, so without it
+        // there is nothing to poll for.
+        override.start()
+        try {
+            var verdict = override.verdict()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (verdict == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+                verdict = override.verdict()
+            }
+            assertTrue("the verdict was $verdict", verdict == true)
+        } finally {
+            override.stop()
+        }
+    }
+
     // The whole override, end to end: our domain leaves for the LAN address and comes back
     // over a valid TLS connection. Authelia's 401 is the expected answer, not a failure —
     // reaching it at all proves the connect went where we meant.
     @Test
     fun ourDomainReachesTheServerThroughTheLan() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val override = LanOverride(context, "pietrasik.top", BuildConfig.LAN_SERVER_IP)
+        val override = LanOverride(context, AppModule.DOMAIN, BuildConfig.LAN_SERVER_IP)
 
-        val request = Request.Builder().url("https://panel.pietrasik.top/").build()
+        val request = Request.Builder().url("https://panel.${AppModule.DOMAIN}/").build()
         OkHttpClient.Builder().dns(override.dns).build().newCall(request).execute().use { response ->
             assertTrue("got ${response.code}", response.code in setOf(302, 401))
         }

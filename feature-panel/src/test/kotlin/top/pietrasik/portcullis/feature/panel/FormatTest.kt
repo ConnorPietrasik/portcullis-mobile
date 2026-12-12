@@ -19,6 +19,14 @@ class FormatTest {
     }
 
     @Test
+    fun `a ratio of two memory figures carries the unit once`() {
+        assertEquals("26.2 / 31.9 GiB", memory(26829, 32666))
+        assertEquals("512 / 768 MiB", memory(512, 768))
+        assertEquals("-", memory(null, 32666))
+        assertEquals("-", memory(26829, null))
+    }
+
+    @Test
     fun `the link is in bits, not the bytes a disk counts in`() {
         assertEquals("500 b/s", bitsPerSecond(BigDecimal(500)))
         assertEquals("4.1 kb/s", bitsPerSecond(BigDecimal(4096)))

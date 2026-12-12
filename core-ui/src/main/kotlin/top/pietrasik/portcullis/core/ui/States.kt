@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
  * What a section shows when it has no content: nothing has arrived yet, something arrived and it
  * was empty, or the last attempt failed.
  *
- * The treatment is here so six polled endpoints do not each invent one. The wording is the
+ * The treatment is here so the polled endpoints do not each invent one. The wording is the
  * caller's, because the caller is the only thing that knows which endpoint went quiet.
  */
 

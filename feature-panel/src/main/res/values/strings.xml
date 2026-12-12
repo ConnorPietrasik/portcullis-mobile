@@ -8,6 +8,12 @@
     <string name="panel_refused">The panel refused this request.</string>
     <string name="panel_session_gone">The edge no longer accepts this session. Sign out and back in.</string>
 
+    <string name="panel_gpus">GPUs</string>
+    <string name="panel_gpu_none">The host reports no GPUs.</string>
+    <string name="panel_gpu_claimed">claimed</string>
+    <string name="panel_gpu_dedicated">reserved</string>
+    <string name="panel_gpu_free">free</string>
+
     <string name="panel_machine">Machine</string>
     <string name="panel_host">host</string>
     <string name="panel_kernel">kernel</string>

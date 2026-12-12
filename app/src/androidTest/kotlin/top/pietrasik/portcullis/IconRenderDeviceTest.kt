@@ -31,9 +31,9 @@ class IconRenderDeviceTest {
         return out
     }
 
-    /** Alpha at a point given in the drawable's 108dp viewport. */
-    private fun alphaAt(b: Bitmap, xDp: Double, yDp: Double): Int =
-        (b.getPixel((xDp * size / 108.0).toInt(), (yDp * size / 108.0).toInt()) and opaque) ushr 24
+    /** Alpha at a point given in the drawable's own viewport. */
+    private fun alphaAt(b: Bitmap, xDp: Double, yDp: Double, viewport: Double = 108.0): Int =
+        (b.getPixel((xDp * size / viewport).toInt(), (yDp * size / viewport).toInt()) and opaque) ushr 24
 
     @Test
     fun theArchOpeningStaysOpen() {
@@ -49,5 +49,27 @@ class IconRenderDeviceTest {
         assertTrue(alphaAt(fg, 8.0, 8.0) > 0)    // slab, above the arch
         assertTrue(alphaAt(fg, 30.0, 55.0) > 0)  // an upright, clear of a crossbar
         assertTrue(alphaAt(fg, 54.0, 33.0) > 0)  // the top crossbar
+    }
+
+    // The home tiles carry the same hazard as the launcher icon: the prompt in Servitor's bubble
+    // is a hole cut with evenOdd, and a renderer that fills it leaves a slab where the glyph is.
+    @Test
+    fun theServitorPromptIsACutout() {
+        val fg = draw(R.drawable.ic_servitor)
+        // Scanned rather than probed at one point: the prompt's arms are a couple of pixels wide
+        // on a phone, and the notch between them is bubble, not hole.
+        val prompt = (9..15).flatMap { x -> (6..14).map { y -> alphaAt(fg, x + 0.5, y + 0.5, 24.0) } }
+        assertTrue(prompt.any { it == 0 })
+        assertTrue(prompt.count { it > 0 } > prompt.size / 2)
+        assertTrue(alphaAt(fg, 4.5, 9.5, 24.0) > 0)  // the bubble's wall, clear of the prompt
+        assertTrue(alphaAt(fg, 7.0, 19.0, 24.0) > 0) // the tail
+    }
+
+    @Test
+    fun theGateHasRailsAndGaps() {
+        val fg = draw(R.drawable.ic_portcullis)
+        assertTrue(alphaAt(fg, 8.0, 5.8, 24.0) > 0)   // a rail, clear of an upright
+        assertEquals(0, alphaAt(fg, 8.0, 9.0, 24.0))  // the gap under it
+        assertTrue(alphaAt(fg, 4.7, 9.0, 24.0) > 0)   // an upright between two rails
     }
 }

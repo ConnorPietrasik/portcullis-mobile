@@ -66,12 +66,9 @@ private fun MachineSection(api: PanelApi, onSessionGone: () -> Unit) {
                 metrics.cpu.freqMhz?.let { "${it.setScale(0, RoundingMode.DOWN)} MHz" },
             ).joinToString(" · "),
         )
-        Line(
-            stringResource(R.string.panel_memory),
-            "${mib(metrics.ram.usedMib)} / ${mib(metrics.ram.totalMib)}",
-        )
+        Line(stringResource(R.string.panel_memory), memory(metrics.ram.usedMib, metrics.ram.totalMib))
         metrics.swap.totalMib?.takeIf { it > 0 }?.let {
-            Line(stringResource(R.string.panel_swap), "${mib(metrics.swap.usedMib)} / ${mib(it)}")
+            Line(stringResource(R.string.panel_swap), memory(metrics.swap.usedMib, it))
         }
         Line(stringResource(R.string.panel_load), metrics.load.joinToString(" ") { plain(it) })
         Line(
@@ -86,7 +83,7 @@ private fun MachineSection(api: PanelApi, onSessionGone: () -> Unit) {
             Line(
                 disk.mount,
                 listOfNotNull(
-                    "${mib(disk.usedMib)} / ${mib(disk.totalMib)}",
+                    memory(disk.usedMib, disk.totalMib),
                     disk.fstype,
                     disk.tempC?.let(::degrees),
                     disk.error,
@@ -106,7 +103,7 @@ private fun GpuLine(gpu: GpuCard) {
         listOfNotNull(
             gpu.tempEdgeC?.let(::degrees),
             gpu.utilPct?.let { "$it%" },
-            gpu.vramUsedMib?.let { "${mib(it)} / ${mib(gpu.vramTotalMib)}" },
+            gpu.vramUsedMib?.let { memory(it, gpu.vramTotalMib) },
             gpu.powerW?.let { "${plain(it)} W" },
         ).joinToString(" · "),
     )
@@ -221,8 +218,16 @@ private fun ProcLine(proc: Proc) {
  * built in the composition would be torn down and restarted by its own first result.
  */
 @Composable
-private fun <T> polled(api: PanelApi, fetch: PanelApi.() -> Flow<Poll<T>>): State<Poll<T>> =
+internal fun <T> polled(api: PanelApi, fetch: PanelApi.() -> Flow<Poll<T>>): State<Poll<T>> =
     remember(api) { api.fetch() }.collectAsState(Poll())
+
+/** A dropped session is not something a retry fixes, so the caller leaves rather than showing a screen that can only say so. */
+@Composable
+internal fun RefusalEffect(failure: PollFailure?, onSessionGone: () -> Unit) {
+    LaunchedEffect(failure) {
+        if (failure?.isSessionGone == true) onSessionGone()
+    }
+}
 
 /**
  * A titled block with its own poll. Loading, refused and stale are handled here, once; what is left
@@ -238,9 +243,7 @@ private fun <T> Section(
     val state = poll.value
     // Retrying a dropped session is not a thing the app can do, so this leaves rather
     // than showing five screens that can only say so.
-    LaunchedEffect(state.failure) {
-        if (state.failure?.isSessionGone == true) onSessionGone()
-    }
+    RefusalEffect(state.failure, onSessionGone)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         when {
@@ -273,7 +276,7 @@ private fun Line(label: String, value: String) {
 }
 
 /** Which wording a failure gets. The resource id, because the screen owns the words. */
-private val PollFailure.messageRes
+internal val PollFailure.messageRes
     @Composable get() = when {
         // The vault still holds a session the edge has dropped, so the way out is to start over.
         isSessionGone -> R.string.panel_session_gone

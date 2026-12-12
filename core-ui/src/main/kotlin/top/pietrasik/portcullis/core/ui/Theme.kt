@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -28,6 +30,19 @@ private val Ember = Color(0xFFA970FF)
 /** Stone, lifted for the same reason. */
 private val StoneLight = Color(0xFF4E4A5A)
 
+/**
+ * The wall the home screen is laid on: the launcher icon's masonry in the dark key, and the same
+ * wall in limestone when the system is light. Mortar is a step darker than the blocks either way.
+ */
+internal data class Wall(val mortar: Color, val stoneLow: Color, val stoneHigh: Color)
+
+private val WallDark = Wall(Color(0xFF222129), Color(0xFF2A2933), Color(0xFF3A3946))
+
+private val WallLight = Wall(Color(0xFFA29BB0), Color(0xFFC6C1D0), Color(0xFFDAD6E1))
+
+/** Which wall is behind the screen. [PortcullisTheme] provides it, so nothing else has to ask. */
+internal val LocalWall = staticCompositionLocalOf { WallDark }
+
 val PortcullisLight: ColorScheme = lightColorScheme(
     primary = FireLight,
     secondary = StoneLight,
@@ -43,8 +58,10 @@ fun PortcullisTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) PortcullisDark else PortcullisLight,
-        content = content,
-    )
+    CompositionLocalProvider(LocalWall provides if (darkTheme) WallDark else WallLight) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) PortcullisDark else PortcullisLight,
+            content = content,
+        )
+    }
 }

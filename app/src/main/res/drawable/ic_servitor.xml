@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Servitor: a speech bubble with a shell prompt cut out of it — a conversation you can hand work
+  to. The prompt is a hole rather than ink so the glyph stays one silhouette and takes the tint.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6,3 H18 A3.5,3.5 0 0 1 21.5,6.5 V13.5 A3.5,3.5 0 0 1 18,17 H6 A3.5,3.5 0 0 1 2.5,13.5 V6.5 A3.5,3.5 0 0 1 6,3 Z M9.8,6.8 L14.2,10 L9.8,13.2 L9.8,11.3 L11.9,10 L9.8,8.7 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6,16 H11.5 L6,21.5 Z" />
+</vector>

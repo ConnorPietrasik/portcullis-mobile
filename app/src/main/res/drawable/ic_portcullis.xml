@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A portcullis: three uprights on pointed feet, crossed by two rails. Two rails rather than three
+  because an evenly spaced third turns the glyph into a grid at icon size.
+
+  Fills only, never strokes. Android's vector renderer is not obliged to read a path the way a
+  design tool does, and a stroke-only path can come back filled — IconRenderDeviceTest exists
+  because that happened to the launcher icon.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.4,3 H6.0 V18.2 L4.7,21.8 L3.4,18.2 Z M10.7,3 H13.3 V18.2 L12.0,21.8 L10.7,18.2 Z M18.0,3 H20.6 V18.2 L19.3,21.8 L18.0,18.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.4,4.6 H20.6 V7.0 H3.4 Z M3.4,11.0 H20.6 V13.4 H3.4 Z" />
+</vector>

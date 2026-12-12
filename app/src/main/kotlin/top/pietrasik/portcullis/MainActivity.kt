@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,6 +71,8 @@ class MainActivity : ComponentActivity() {
     private val requestLanPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             lanGranted = grantedLanPermission()
+            // The grant is what makes a probe possible, and nothing was probed without it.
+            lan.refresh()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,6 +166,7 @@ private fun SignedIn(
             entry<Home> {
                 HomeScreen(
                     lan = lan,
+                    panel = panel,
                     onOpen = { key: NavKey -> backStack.add(key) },
                     onSignOut = {
                         scope.launch {
@@ -176,19 +178,13 @@ private fun SignedIn(
             }
             entry<Panel> {
                 // Sections can see the same refusal in one frame; only the first signs out.
-                var signingOut by remember { mutableStateOf(false) }
-                PanelScreen(
-                    api = panel,
-                    onSessionGone = {
-                        if (!signingOut) {
-                            signingOut = true
-                            scope.launch {
-                                signOut()
-                                onSessionRead()
-                            }
-                        }
-                    },
-                )
+                val onSessionGone = rememberSessionGone {
+                    scope.launch {
+                        signOut()
+                        onSessionRead()
+                    }
+                }
+                PanelScreen(api = panel, onSessionGone = onSessionGone)
             }
             entry<Servitor> { ServitorScreen() }
         },

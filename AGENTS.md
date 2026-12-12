@@ -29,6 +29,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - **`EncryptedSharedPreferences`**: Jetpack Security deprecated every API in 1.1.0 and that is its final release.
 - **kapt**: incompatible with AGP 9's built-in Kotlin, so KSP is the only processor path.
 - **`navigation-compose`**, for as long as there is one `NavDisplay`: predictive back is the known weak spot around nested graphs (b/501464529), and it is the fallback if nested graphs ever become necessary.
+- **KSP's incremental processing** (`ksp.incremental=false` in `gradle.properties`): its classpath-snapshot diff throws and keeps throwing once a library module's output adds an entry to the processing classpath. The reason, the versions and the reproduction are in the comment beside that setting; it costs about a second here.
 
 ## Comments / Docs
 - Write for a reader who has the file but not the conversation that produced it. Anything that only makes sense to someone who was here gets deleted.
@@ -36,6 +37,9 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - Avoid restating code, mentioning history, or guarding against anything that isn't extremely likely to occur.
 - State the rule, not the argument for it. A rejected alternative is worth keeping only if a future reader would otherwise "fix" it.
 - Closing an open question means replacing it with the answer, not appending what you tried, what came back, or what you ruled out on the way.
+
+## Dev
+- Use dev/env.sh to get JDK
 
 ## Definition of Done
 Must pass:

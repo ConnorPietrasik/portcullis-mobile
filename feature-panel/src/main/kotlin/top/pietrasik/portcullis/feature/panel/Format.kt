@@ -12,8 +12,18 @@ import java.math.RoundingMode
 /** MiB as the panel reports it, shown in GiB once it is big enough for that to be the point. */
 fun mib(mebibytes: Int?): String = when {
     mebibytes == null -> DASH
-    mebibytes >= 1024 -> decimal(BigDecimal(mebibytes).divide(BigDecimal(1024), 1, RoundingMode.HALF_UP)) + " GiB"
+    mebibytes >= 1024 -> decimal(gib(mebibytes)) + " GiB"
     else -> "$mebibytes MiB"
+}
+
+/**
+ * Two memory figures in one unit: "26.2 / 31.9 GiB". A ratio written as two separately suffixed
+ * figures is longer than the line it sits on.
+ */
+fun memory(usedMib: Int?, totalMib: Int?): String {
+    val used = usedMib ?: return DASH
+    val total = totalMib ?: return DASH
+    return if (total >= 1024) "${decimal(gib(used))} / ${decimal(gib(total))} GiB" else "$used / $total MiB"
 }
 
 /** Bits per second: the link is measured in megabits, not the bytes a disk counts in. */
@@ -62,6 +72,9 @@ fun gpuLabel(gpu: GpuCard): String = "GPU-${gpu.rocrIndex}"
  * Distinct from [plain], which keeps the two places readings like power and load are quoted in. */
 private fun decimal(value: BigDecimal): String =
     value.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+private fun gib(mebibytes: Int): BigDecimal =
+    BigDecimal(mebibytes).divide(BigDecimal(1024), 1, RoundingMode.HALF_UP)
 
 internal const val DASH = "-"
 private val kilobits = BigDecimal(1000)

@@ -25,8 +25,11 @@
     <string name="portcullis">Portcullis</string>
     <string name="servitor">Servitor</string>
     <string name="sign_out">Sign out</string>
-    <string name="reachability_home">Home — requests go to the LAN address</string>
-    <string name="reachability_public">Away — requests go to the public address</string>
-    <string name="reachability_unknown">Reachability not probed yet</string>
-    <string name="lan_address">LAN address %1$s</string>
+    <string name="home_apps">Apps</string>
+    <string name="home_panel_blurb">Containers, GPUs and updates</string>
+    <string name="home_servitor_blurb">Hand it a task, in its own VM</string>
+    <string name="reachability_home">Home</string>
+    <string name="reachability_away">Away</string>
+    <string name="reachability_probing">Probing…</string>
+    <string name="reachability_blocked">Local network access blocked</string>
 </resources>

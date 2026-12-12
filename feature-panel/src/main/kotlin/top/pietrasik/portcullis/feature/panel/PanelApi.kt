@@ -8,6 +8,7 @@ import okhttp3.Request
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.ApiResponse
 import top.pietrasik.portcullis.feature.panel.models.Containers
+import top.pietrasik.portcullis.feature.panel.models.GpuPool
 import top.pietrasik.portcullis.feature.panel.models.LlmSettings
 import top.pietrasik.portcullis.feature.panel.models.Metrics
 import top.pietrasik.portcullis.feature.panel.models.Procs
@@ -15,11 +16,10 @@ import top.pietrasik.portcullis.feature.panel.models.UpdatePreview
 import top.pietrasik.portcullis.feature.panel.models.UpdateReport
 
 /**
- * The read-only overview: the six endpoints the panel's own Overview page polls, and nothing that
- * changes the server.
+ * The read-only endpoints: what the panel's web pages poll, and nothing that changes the server.
  *
  * The requests are hand-written rather than generated because the generated `ApiClient` routes a
- * 304 into its error branch. None of these six revalidates: the ETag/304 support in
+ * 304 into its error branch. None of these revalidates: the ETag/304 support in
  * the spec is on the gen endpoints, so there is no etag to hand back here.
  */
 class PanelApi(private val api: ApiClient, base: HttpUrl) {
@@ -27,7 +27,17 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     private val base = base.toString().let { if (it.endsWith("/")) it else "$it/" }.toHttpUrl()
 
     /** GPU, CPU, memory, disks, network and sensors. The fastest poll on the screen. */
-    fun metrics(): Flow<Poll<Metrics>> = poll(METRICS_MS) { send("metrics", Metrics.serializer()) }
+    fun metrics(intervalMillis: Long = METRICS_MS): Flow<Poll<Metrics>> =
+        poll(intervalMillis) { send("metrics", Metrics.serializer()) }
+
+    /**
+     * The GPU pool: which service holds each card *now*, and the instances that could.
+     *
+     * Not the same question as [metrics]'s `reserved_for`, which is the ledger's allocation and
+     * outlives a service that has been stopped.
+     */
+    fun gpus(intervalMillis: Long): Flow<Poll<GpuPool>> =
+        poll(intervalMillis) { send("gpus", GpuPool.serializer()) }
 
     /** The last update run and what it did, newest first. */
     fun update(): Flow<Poll<UpdateReport>> = poll(UPDATE_MS) { send("update", UpdateReport.serializer()) }
