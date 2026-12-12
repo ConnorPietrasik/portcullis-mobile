@@ -43,7 +43,7 @@ data class LlmSettings (
     val order: kotlin.collections.List<kotlin.String>,
 
     @SerialName(value = "status")
-    val status: LlmSettings.Status,
+    val status: kotlin.collections.Map<kotlin.String, LlmSettings.Status>,
 
     @SerialName(value = "fleet")
     val fleet: kotlin.collections.List<LlmFleetEntry>,

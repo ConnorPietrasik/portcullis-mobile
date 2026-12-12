@@ -44,6 +44,9 @@ SOURCES=(
 # everywhere else the plugin resolves the type at compile time and the
 # annotation is noise that leans on fallback behaviour, so the repair strips
 # it, and a guard fails on any @Contextual shape it does not recognise.
+# An object whose additionalProperties is a string enum is the fifth shape and
+# the first that compiles while being wrong: the generator keeps the enum and
+# drops the map, so the field decodes nothing at all.
 # Nullable fields arrive without a default, and a blanket one would make an
 # absent field indistinguishable from a null one: the spec's `required` list
 # is what separates them, so a default goes only on a field the document
@@ -97,6 +100,43 @@ repair() { # repair <generated root> <spec path>
       s/^import /import kotlinx.serialization.json.JsonElement\nimport /m;
     }
   '
+  # An object of string enums arrives as its value type: the map is gone, so
+  # the field cannot decode the object of names the wire sends. Only the spec
+  # knows which fields those are — the generated shape looks perfectly well
+  # formed — so this pass asks it.
+  find "$1" -name '*.kt' -print0 | xargs -0 -r env SPEC="$2" perl -0pi -e '
+    BEGIN {
+      require JSON::PP;
+      open my $fh, "<", $ENV{SPEC} or die "repair: cannot read $ENV{SPEC}: $!";
+      my $schemas = do { local $/; JSON::PP->new->decode(<$fh>) }->{components}{schemas} || {};
+      our %OF_ENUM;
+      for my $name (keys %$schemas) {
+        my $props = $schemas->{$name}{properties} || {};
+        for my $prop (keys %$props) {
+          my $values = $props->{$prop}{additionalProperties};
+          $OF_ENUM{$name}{$prop} = 1
+            if ref $values eq "HASH" && ref $values->{enum} eq "ARRAY";
+        }
+      }
+    }
+    my ($class) = $ARGV =~ m{([^/]*)\.kt$};
+    my $of = $OF_ENUM{$class} or next;
+    for my $prop (sort keys %$of) {
+      my $field = qr{\@SerialName\(value = "\Q$prop\E"\)\s*\n\s*val \x60?\Q$prop\E\x60?:};
+      s{($field\s+)(?!kotlin\.collections\.Map<)([^\n]+)}{
+        my $head = $1;
+        my $rest = $2;
+        my $comma = ($rest =~ s/,\s*$//) ? "," : "";
+        my ($type, $default) = $rest =~ m{^([^=]+?)(\s*=.*)?$};
+        "${head}kotlin.collections.Map<kotlin.String, $type>$default$comma"
+      }ge;
+      # The field has to be there and have become a map, closed before any
+      # default. A shape this pass does not recognise must fail here rather
+      # than decode to nothing at runtime.
+      die "$class.$prop is not a map of enums after the repair"
+        unless $_ =~ m{${field}\s+kotlin\.collections\.Map<kotlin\.String, [^=\n]+>(\s*=\s*[^\n]+)?,?\s*$}m;
+    }
+  ' || { echo "repair could not retype a map of enums in $1 — the generator's output changed; see PLAN.md" >&2; exit 1; }
   # Nullable fields get `= null` only where the document marks them optional:
   # a `required` property may still be nullable, and a payload that drops its
   # key is a contract violation the client must not paper over with a silent

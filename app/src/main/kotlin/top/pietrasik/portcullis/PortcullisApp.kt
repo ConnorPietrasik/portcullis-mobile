@@ -13,6 +13,7 @@ import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.UnlockAvailability
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.feature.panel.PanelApi
 
 /**
  * The composition root, and the only place that knows which products the app serves.
@@ -49,6 +50,7 @@ class AppGraph(context: Context) {
 
     val authelia = Authelia(PORTAL, http)
     val api = ApiClient(http)
+    val panel = PanelApi(api, PANEL_API)
 
     /**
      * Ends the session here and at the portal. The portal being unreachable is an ordinary
@@ -69,5 +71,8 @@ class AppGraph(context: Context) {
 
         /** Authelia's portal, at the host Traefik routes to it. */
         val PORTAL = "https://auth.$DOMAIN".toHttpUrl()
+
+        /** The panel's API. Host-only bind behind the edge, so the same suffix rule reaches it. */
+        val PANEL_API = "https://panel.$DOMAIN/api/".toHttpUrl()
     }
 }

@@ -195,6 +195,8 @@ Free-form values are the generator's weak spot, in three shapes, none of which s
 
 A union is a fourth weak spot, of a different kind: the generator merges an `anyOf` — named or not — into one class whose required fields are every member's required fields, so no member's payload decodes. Servitor's panel-action route answers one of four disjoint shapes, and its document describes them as one flattened model, `PanelActionResult`, every field optional, which each of the four decodes as.
 
+The fifth is the only one that compiles, so only a payload catches it: an object whose `additionalProperties` is a string enum arrives as its value type, the map dropped. `LlmSettings.status` is an object of instance names to up/down/unknown and generated as the enum alone, which decodes nothing at all. The generated shape looks well formed, so the repair asks the spec which fields those are rather than guessing from the output; both `LlmSettings` and `LlmSettingsSaved` carry it and panel-api is the only document that does.
+
 `packageName` must not end in `.models` — the generator appends it. There is no tag filter: `FILTER=tag:…` is an allowlist that marks non-matching operations `x-internal`, and it prunes models not at all, so on a models-only run it is inert.
 
 Models land in the feature module that owns the service, since `:core-*` must not know which product it serves. Hand-written code for a feature lives beside — never inside — the generated `models/` package, which is the only thing `dev/openapi.sh` wipes.
@@ -210,6 +212,10 @@ The calls are ours, and they are coroutine-based, bridged over OkHttp's callback
 One sealed outcome — success, no-content, not-modified, refused — and transport failures throw. A 304 and a 401 are things a screen branches on; dead WiFi is not. No route answers a 204 today; the first that does lands as a value, not an empty-body exception. Every call carries `X-Requested-With: XMLHttpRequest`, because that is what makes Authelia answer an expired session with a 401 instead of a 302 into the portal — a redirect OkHttp would follow into a 200 of HTML. `:core-auth`'s login client already relies on the same trick.
 
 The caller owns the ETag: `:core-network` takes `If-None-Match`, hands the current one back on a success and reports `NotModified` without reading a body, and each repository picks its own poll interval. Nothing retries a POST, because the action and GPU endpoints are not idempotent.
+
+None of the overview's six endpoints revalidate — the `ETag`/304 in the document is on the gen endpoints — so the overview polls unconditionally and has no etag to hand back. Sending `If-None-Match` to a server that does not revalidate would cost bytes on a metered link and buy nothing.
+
+A polled screen keeps the last body beside the last failure rather than replacing it, so the panel blipping shows an old reading labelled as old instead of a blank section; loading is the only state with nothing to show. The intervals are the web Overview's floors, which is as far below as a phone on a metered link should go — and `/api/procs` is the one that is not polled until the list is opened.
 
 Base URLs come from the app, since neither document declares a `servers` block. Both hostnames — `panel.pietrasik.top/api` and `servitor.pietrasik.top` — already sit under the `*.pietrasik.top` suffix rule, so the LAN override reaches them with no client change.
 
@@ -315,6 +321,8 @@ A first sign-in is the case with no earlier prompt to cover it. The cookie jar p
 
 `Locked` and `Absent` stay distinct: reporting a locked session as absent costs a password and TOTP when a fingerprint would have been enough.
 
+The other end of the same boundary is a session the edge no longer accepts, which arrives as a 401 on a poll rather than a refusal to write. No retry brings it back, so the poll ends the session here and returns to the gate instead of leaving every section to say so — and the anonymous cookie Authelia attaches to a 401 would otherwise replace a real one in the jar. Authelia keeps sessions in SQLite, so restarting the portal does not produce a 401; one that arrives is a session that is genuinely gone.
+
 A locked cold start prompts by itself rather than waiting to be tapped, so opening the app is the one place a prompt appears — and often not even there, because a key accepting `AUTH_DEVICE_CREDENTIAL` is satisfied by unlocking the phone. What the window never does is prompt on a timer: it is measured from the last authentication, and requests do not touch the key at all, since the jar decrypts once and serves from memory. The longer the window, the longer a phone picked up while unlocked stays readable, so 300s stays.
 
 ### Navigation 3, and the composition root in `:app`
@@ -344,7 +352,7 @@ Phase 5 is the first screen that can fail, so the loading, empty and error treat
 - [x] 2. `:core-auth` — client, cookie jar, vault and unlock prompt, verified on the phone
 - [x] 3. Generated models from both `openapi.json` files, plus the `Json` config and the request layer in `:core-network`
 - [x] 4. Nav scaffold, the sign-in screen and the home screen
-- [ ] 5. Portcullis overview screen, read-only — and a refused session persist must not fail the request that hit it
+- [x] 5. Portcullis overview screen, read-only — and a refused session persist must not fail the request that hit it
 - [ ] 6. GPU controls and whitelisted actions (honour `confirm` from `panel-do --list`)
 - [ ] 7. Servitor UI and background service
 - [ ] 8. VNC panel — OkHttp WebSocket + minimal RFB decoder (evaluate vernacular-vnc first)

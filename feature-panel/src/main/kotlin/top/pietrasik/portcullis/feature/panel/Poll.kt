@@ -1,0 +1,91 @@
+package top.pietrasik.portcullis.feature.panel
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import top.pietrasik.portcullis.core.network.ApiResponse
+import top.pietrasik.portcullis.core.network.detail
+
+/**
+ * One polled endpoint: the last body that arrived, and the last attempt that did not.
+ *
+ * A failure does not clear the body. The panel blips, and a dashboard that blanks itself on a blip
+ * is worse than one showing a reading it knows to be old — so the two are separate fields.
+ */
+data class Poll<out T>(
+    val body: T? = null,
+    val failure: PollFailure? = null,
+) {
+    /** A body is on screen but the newest attempt failed, so it may not be current. */
+    val stale: Boolean get() = body != null && failure != null
+}
+
+/**
+ * A refusal no retry can recover from: the edge has dropped the session, and the
+ * copy at rest is now one the edge rejects too.
+ *
+ * Every other failure waits for the next tick. This one has to be acted on, because
+ * the app would otherwise stay signed in to a session that no longer exists.
+ */
+val PollFailure.isSessionGone: Boolean
+    get() = this is PollFailure.Refused && status == UNAUTHORIZED
+
+private const val UNAUTHORIZED = 401
+
+/** Why an attempt produced no body. */
+sealed interface PollFailure {
+    /** [status] 401 is a session the edge no longer accepts; 403 is the edge refusing on purpose. */
+    data class Refused(val status: Int, val detail: String?) : PollFailure
+
+    /** No route, no answer, or a body that is not the model. Not something a screen branches on. */
+    data class Unreachable(val cause: Exception) : PollFailure
+}
+
+/**
+ * Calls [fetch] every [intervalMillis] and publishes what each attempt did, until the collector
+ * goes away or the session is refused.
+ *
+ * Leaving a screen cancels the collector, which cancels the request in flight — on a metered link
+ * that is the difference between a stopped poll and a finished download.
+ */
+internal fun <T> poll(intervalMillis: Long, fetch: suspend () -> ApiResponse<T>): Flow<Poll<T>> =
+    flow {
+        var latest = Poll<T>()
+        while (true) {
+            latest = latest.after(attempt(fetch))
+            emit(latest)
+            if (latest.failure?.isSessionGone == true) return@flow
+            delay(intervalMillis)
+        }
+    }
+
+private suspend fun <T> attempt(fetch: suspend () -> ApiResponse<T>): Attempt<T> = try {
+    Attempt.Answered(fetch())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (cause: Exception) {
+    Attempt.Threw(cause)
+}
+
+private sealed interface Attempt<out T> {
+    data class Answered<T>(val response: ApiResponse<T>) : Attempt<T>
+    data class Threw<T>(val cause: Exception) : Attempt<T>
+}
+
+/** What one attempt does to the state. Only a new body replaces the old one. */
+private fun <T> Poll<T>.after(attempt: Attempt<T>): Poll<T> = when (attempt) {
+    is Attempt.Threw -> copy(failure = PollFailure.Unreachable(attempt.cause))
+    is Attempt.Answered -> when (val response = attempt.response) {
+        is ApiResponse.Success -> Poll(response.body)
+        // Neither carries a body, so the last one stands and whatever went wrong before is over.
+        ApiResponse.NoContent, ApiResponse.NotModified -> copy(failure = null)
+        is ApiResponse.Refused -> copy(failure = PollFailure.Refused(response.status, response.detail?.text))
+    }
+}
+
+/** A refusal's `detail` is a string on panel-api and a list elsewhere; neither is worth a crash. */
+private val JsonElement?.text: String?
+    get() = (this as? JsonPrimitive)?.content

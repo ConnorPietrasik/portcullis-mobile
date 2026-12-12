@@ -42,7 +42,7 @@ data class LlmSettingsSaved (
     val order: kotlin.collections.List<kotlin.String>,
 
     @SerialName(value = "status")
-    val status: LlmSettingsSaved.Status,
+    val status: kotlin.collections.Map<kotlin.String, LlmSettingsSaved.Status>,
 
     @SerialName(value = "active")
     val active: kotlin.String? = null

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -158,7 +159,22 @@ private fun SignedIn(graph: AppGraph, onSessionRead: () -> Unit) {
                     },
                 )
             }
-            entry<Panel> { PanelScreen() }
+            entry<Panel> {
+                // Sections can see the same refusal in one frame; only the first signs out.
+                var signingOut by remember { mutableStateOf(false) }
+                PanelScreen(
+                    api = graph.panel,
+                    onSessionGone = {
+                        if (!signingOut) {
+                            signingOut = true
+                            scope.launch {
+                                graph.signOut()
+                                onSessionRead()
+                            }
+                        }
+                    },
+                )
+            }
             entry<Servitor> { ServitorScreen() }
         },
     )

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panel_title">Portcullis</string>
+
+    <string name="panel_loading">Waiting for the first reading…</string>
+    <string name="panel_stale">Last attempt failed — this reading may be out of date.</string>
+    <string name="panel_unreachable">Could not reach the panel.</string>
+    <string name="panel_refused">The panel refused this request.</string>
+    <string name="panel_session_gone">The edge no longer accepts this session. Sign out and back in.</string>
+
+    <string name="panel_machine">Machine</string>
+    <string name="panel_host">host</string>
+    <string name="panel_kernel">kernel</string>
+    <string name="panel_cpu">cpu</string>
+    <string name="panel_memory">memory</string>
+    <string name="panel_swap">swap</string>
+    <string name="panel_load">load</string>
+    <string name="panel_network">network</string>
+    <string name="panel_sensors">sensors</string>
+    <string name="panel_uptime">uptime</string>
+
+    <string name="panel_update">Update</string>
+    <string name="panel_update_state">state</string>
+    <string name="panel_update_snapshot">snapshot</string>
+
+    <string name="panel_preview">Update preview</string>
+    <string name="panel_repo_head">clone head</string>
+    <string name="panel_ahead">ahead</string>
+    <string name="panel_commits">commits</string>
+    <string name="panel_dirty">uncommitted</string>
+
+    <string name="panel_containers">Containers</string>
+    <string name="panel_running">running</string>
+    <string name="panel_no_containers">No containers on this host.</string>
+    <string name="panel_private">private</string>
+
+    <string name="panel_fleet">LLM fleet</string>
+    <string name="panel_fleet_active">active</string>
+    <string name="panel_no_fleet">No fleet configured.</string>
+
+    <string name="panel_procs">Processes</string>
+    <string name="panel_procs_show">Show processes</string>
+    <string name="panel_procs_hide">Hide processes</string>
+    <string name="panel_procs_capped">Only the 10 busiest are shown.</string>
+    <string name="panel_no_procs">No processes.</string>
+</resources>

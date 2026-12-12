@@ -32,8 +32,15 @@ android {
 dependencies {
     // :core-ui exposes Compose as api, which is what a screen here compiles against.
     implementation(project(":core-ui"))
+    api(project(":core-network"))
 
     // The generated models are @Serializable and carry JsonElement in their
     // public API, so consumers need the library on their compile classpath.
     api(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockwebserver3)
+    testImplementation(libs.mockwebserver3.junit5)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
