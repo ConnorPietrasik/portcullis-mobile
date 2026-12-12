@@ -34,6 +34,16 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
 
     @Volatile private var session: Cookie? = null
 
+    /**
+     * What the store threw on the last save, or null when the copy at rest is the session in
+     * memory.
+     *
+     * OkHttp saves from inside the request that carried the cookie, so a refusal is a value rather
+     * than a throw: the session in memory is valid, and only the copy at rest is stale.
+     */
+    @Volatile var persistFailure: Exception? = null
+        private set
+
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val cookie = session ?: store.load()?.also { session = it }
         return cookie?.takeIf { it.matches(url) }?.let(::listOf) ?: emptyList()
@@ -41,8 +51,13 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         cookies.firstOrNull { it.name == SESSION_COOKIE }?.let {
-            store.save(it)
             session = it
+            try {
+                store.save(it)
+                persistFailure = null
+            } catch (e: Exception) {
+                persistFailure = e
+            }
         }
     }
 
@@ -50,6 +65,7 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
     fun forget() {
         store.clear()
         session = null
+        persistFailure = null
     }
 
     private companion object {

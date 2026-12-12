@@ -66,16 +66,21 @@ internal fun LoginScreen(
             busy = false
             attempt.fold(
                 onSuccess = { step ->
-                    vaultLocked = false
+                    // The jar saves inside the call, so a window that shut mid-sign-in leaves the
+                    // session valid here and missing at rest: unfinished, not wrong.
+                    vaultLocked = step is LoginStep.Authenticated &&
+                        graph.cookies.persistFailure is SessionLockedException
                     failure = null
                     when (step) {
                         // A password alone leaves the session at level 1, which the edge rejects.
                         is LoginStep.NeedsSecondFactor -> awaitingCode = true
-                        LoginStep.Authenticated -> onSignedIn()
+                        LoginStep.Authenticated -> if (!vaultLocked) onSignedIn()
                         is LoginStep.Failed -> failure = step.refusal.message()
                     }
                 },
-                onFailure = { cause -> vaultLocked = cause is SessionLockedException },
+                // Authelia reports a refused sign-in and a dead portal as Failed steps, so anything
+                // thrown here is unexpected rather than a state to report.
+                onFailure = { failure = R.string.sign_in_failed },
             )
         }
     }

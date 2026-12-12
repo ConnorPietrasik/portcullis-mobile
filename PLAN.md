@@ -309,9 +309,9 @@ Two Keystore facts the code depends on:
 
 Saving is a key operation like loading, so `save()` fails the same way when the window is shut. The window is 300s from the last authentication, so one prompt covers an episode including the login's save; prompting separately at save time was rejected as annoying, at the cost of a phone picked up while unlocked staying readable for five minutes.
 
-A first sign-in is the case with no earlier prompt to cover it. The cookie jar persists inside the HTTP call, so a shut window surfaces as a refused save from the middle of `firstFactor`; the sign-in screen reports that as unfinished rather than wrong, keeps the fields, and offers the prompt. A device that cannot authenticate at all gets an ungated vault, because a gated key there could never open.
+A first sign-in is the case with no earlier prompt to cover it. The cookie jar persists inside the HTTP call, so a shut window refuses the save from the middle of `firstFactor`; the sign-in screen reports that as unfinished rather than wrong, keeps the fields, and offers the prompt. A device that cannot authenticate at all gets an ungated vault, because a gated key there could never open.
 
-**Phase 5 inherits that boundary with a different trigger.** Authelia's session cookie is refreshed as it nears expiry — `inactivity: 30d` and `expiration: 30d` in the edge config — so an ordinary poll can answer `Set-Cookie` and reach `save()` with the window shut. A poll must not fail because the on-disk copy could not be written: the session the jar holds in memory is valid, and only the copy at rest is stale. Wherever the persist lands, it stops being able to break the request that triggered it.
+**A poll inherits that boundary, and the jar absorbs it.** Authelia's session cookie is refreshed as it nears expiry — `inactivity: 30d` and `expiration: 30d` in the edge config — so an ordinary poll can answer `Set-Cookie` and reach `save()` with the window shut. The session in memory is valid and only the copy at rest is stale, so `SessionCookieJar` keeps it either way and records the refusal in `persistFailure` rather than throwing it into the call; the sign-in screen reads that same field after its own call, and nothing else has to know a save was refused.
 
 `Locked` and `Absent` stay distinct: reporting a locked session as absent costs a password and TOTP when a fingerprint would have been enough.
 
@@ -338,8 +338,6 @@ One `OkHttpClient`, built once: the LAN DNS override, the session cookie jar and
 Phases are numbered from zero — phase 0 is the toolchain, not a warm-up before phase 1.
 
 Phase 5 is the first screen that can fail, so the loading, empty and error treatment it needs lands in `:core-ui` rather than being invented by the feature that hits it: six polled endpoints each have a way to be down, and a treatment per screen is a treatment to retrofit six times.
-
-Phase 4's sign-out has never run on a phone — it logs out at the portal, clears the vault and drops to the gate. The first sign-out is its first test.
 
 - [x] 0. Prove out the toolchain and wireless adb loop
 - [x] 1. `:core-network` (mostly JVM unit tests)

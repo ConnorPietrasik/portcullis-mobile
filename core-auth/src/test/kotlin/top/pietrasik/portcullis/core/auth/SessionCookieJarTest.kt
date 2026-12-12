@@ -24,6 +24,19 @@ class SessionCookieJarTest {
         override fun clear() = delegate.clear()
     }
 
+    /** The vault with its authentication window shut, which is how a save is refused on device. */
+    private class RefusingStore(private val delegate: SessionStore) : SessionStore {
+        var refuses = true
+        override fun save(cookie: Cookie) {
+            if (refuses) throw SessionLockedException()
+            delegate.save(cookie)
+        }
+
+        override fun load(): Cookie? = delegate.load()
+
+        override fun clear() = delegate.clear()
+    }
+
     private val sessionUrl = "https://panel.pietrasik.top/".toHttpUrl()
 
     private fun session(value: String = "abc", domain: String = "pietrasik.top") =
@@ -114,5 +127,41 @@ class SessionCookieJarTest {
         jar.forget()
 
         assertTrue(jar.loadForRequest(sessionUrl).isEmpty())
+    }
+
+    // Authelia refreshes the cookie as it nears expiry, so an ordinary poll can answer Set-Cookie
+    // and reach save() with the window shut. The request that carried it has nothing to do with the
+    // vault, and must not fail on a session it cannot write down.
+    @Test
+    fun `a refused save keeps the session the jar was given`() {
+        val jar = SessionCookieJar(RefusingStore(store))
+
+        jar.saveFromResponse(sessionUrl, listOf(session("refreshed")))
+
+        assertEquals(listOf(session("refreshed")), jar.loadForRequest(sessionUrl))
+    }
+
+    @Test
+    fun `a refused save is reported rather than thrown`() {
+        val jar = SessionCookieJar(RefusingStore(store))
+
+        jar.saveFromResponse(sessionUrl, listOf(session()))
+
+        assertTrue(jar.persistFailure is SessionLockedException)
+    }
+
+    // The screen asks after its own call, so it must not read a refusal from an earlier attempt
+    // once the window has opened and a later save landed.
+    @Test
+    fun `a save that lands clears an earlier refusal`() {
+        val refusing = RefusingStore(store)
+        val jar = SessionCookieJar(refusing)
+        jar.saveFromResponse(sessionUrl, listOf(session("first")))
+
+        refusing.refuses = false
+        jar.saveFromResponse(sessionUrl, listOf(session("second")))
+
+        assertNull(jar.persistFailure)
+        assertEquals("second", store.load()?.value)
     }
 }

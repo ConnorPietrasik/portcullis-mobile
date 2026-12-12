@@ -14,6 +14,7 @@
     <string name="sign_in_bad_code">That code was not accepted.</string>
     <string name="sign_in_rate_limited">Too many attempts. Wait, then try again.</string>
     <string name="sign_in_server">The portal refused the sign-in.</string>
+    <string name="sign_in_failed">The sign-in did not complete. Try again.</string>
     <string name="sign_in_unreachable">The server could not be reached.</string>
 
     <string name="unlock">Unlock</string>
