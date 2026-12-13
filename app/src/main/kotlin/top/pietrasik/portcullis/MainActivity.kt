@@ -36,6 +36,7 @@ import top.pietrasik.portcullis.core.auth.StoredSession
 import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.feature.panel.GenScreen
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
@@ -159,9 +160,20 @@ private fun SignedIn(
     val backStack = rememberNavBackStack(Home)
     val scope = rememberCoroutineScope()
 
+    // A screen can see the same refusal in one frame; only the first signs out.
+    val onSessionGone = rememberSessionGone {
+        scope.launch {
+            signOut()
+            onSessionRead()
+        }
+    }
+
     NavDisplay(
         backStack = backStack,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        transitionSpec = forwardTransition,
+        popTransitionSpec = backTransition,
+        predictivePopTransitionSpec = predictiveBackTransition,
         entryProvider = entryProvider {
             entry<Home> {
                 HomeScreen(
@@ -176,16 +188,8 @@ private fun SignedIn(
                     },
                 )
             }
-            entry<Panel> {
-                // Sections can see the same refusal in one frame; only the first signs out.
-                val onSessionGone = rememberSessionGone {
-                    scope.launch {
-                        signOut()
-                        onSessionRead()
-                    }
-                }
-                PanelScreen(api = panel, onSessionGone = onSessionGone)
-            }
+            entry<Panel> { PanelScreen(api = panel, onSessionGone = onSessionGone) }
+            entry<Gen> { GenScreen(api = panel, onSessionGone = onSessionGone) }
             entry<Servitor> { ServitorScreen() }
         },
     )

@@ -61,6 +61,17 @@ class TraceTest {
     }
 
     @Test
+    fun `a seed is not a reading`() = runTest {
+        val published =
+            flow {
+                emit(Poll(metrics(1.0), seeded = true))
+                emit(Poll(metrics(2.0)))
+            }.traced(10).toList()
+
+        assertEquals(listOf(0, 1), published.map { it.recent.size })
+    }
+
+    @Test
     fun `the buffer stops growing`() = runTest {
         val published = polled(*(1..5).map { metrics(it.toDouble()) }.toTypedArray()).traced(3).toList()
 

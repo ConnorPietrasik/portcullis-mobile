@@ -470,7 +470,7 @@ internal fun RefusalEffect(failure: PollFailure?, onSessionGone: () -> Unit) {
 
 /** A slab that polls its own endpoint, and so acts on its own refusal. */
 @Composable
-private fun <T> Collapsible(
+internal fun <T> Collapsible(
     title: Int,
     api: PanelApi,
     onSessionGone: () -> Unit,

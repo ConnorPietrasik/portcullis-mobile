@@ -336,7 +336,7 @@ private fun InstanceRow(api: PanelApi, pool: GpuPool, instance: GpuInstance, con
                 // differ when a card has gone elsewhere, which is the one thing here worth colour.
                 val resources = LocalResources.current
                 val cards =
-                    resources.getQuantityString(R.plurals.panel_cards, instance.cardsNeeded, instance.cardsNeeded)
+                    resources.getQuantityString(R.plurals.cards, instance.cardsNeeded, instance.cardsNeeded)
                 Footnote(
                     buildString {
                         append("$cards · ")

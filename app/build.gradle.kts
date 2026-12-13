@@ -66,6 +66,8 @@ dependencies {
 
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
+    // Transitions.kt reads its swipe edges directly, so this is declared rather than inherited.
+    implementation(libs.androidx.navigationevent)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

@@ -17,6 +17,7 @@ import top.pietrasik.portcullis.feature.panel.models.ActionResult
 import top.pietrasik.portcullis.feature.panel.models.Actions
 import top.pietrasik.portcullis.feature.panel.models.ContainerAction
 import top.pietrasik.portcullis.feature.panel.models.Containers
+import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GpuAssignBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAutostartBody
 import top.pietrasik.portcullis.feature.panel.models.GpuPool
@@ -30,13 +31,13 @@ import top.pietrasik.portcullis.feature.panel.models.StackServices
 import top.pietrasik.portcullis.feature.panel.models.UpdatePreview
 import top.pietrasik.portcullis.feature.panel.models.UpdateReport
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The panel's endpoints: what the web pages poll, and the calls that change the server.
  *
  * The requests are hand-written rather than generated because the generated `ApiClient` routes a
- * 304 into its error branch. None of these revalidates: the ETag/304 support in
- * the spec is on the gen endpoints, so there is no etag to hand back here.
+ * 304 into its error branch. Only [gen] revalidates; the rest have no etag to hand back.
  */
 class PanelApi(private val api: ApiClient, base: HttpUrl) {
 
@@ -52,9 +53,24 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      */
     private val writes = api.withReadTimeout(Duration.ofSeconds(ACTION_TIMEOUT_SEC))
 
+    /**
+     * What each polled route last answered with, keyed by its route.
+     *
+     * A poll resumes on whichever dispatcher its collector runs on, so the entries are concurrent
+     * and the etag volatile rather than confined to one thread by luck.
+     */
+    private val lastBodies = ConcurrentHashMap<String, Any>()
+
+    @Suppress("UNCHECKED_CAST") // The route is the key the body was stored under.
+    private fun <T> cached(path: String): T? = lastBodies[path] as T?
+
+    /** What the gen overview last answered with an etag for, which is [gen]'s alone. */
+    @Volatile
+    private var lastEtag: String? = null
+
     /** GPU, CPU, memory, disks, network and sensors. The fastest poll on the screen. */
     fun metrics(intervalMillis: Long = METRICS_MS): Flow<Poll<Metrics>> =
-        poll(intervalMillis) { send("metrics", Metrics.serializer()) }
+        poll(intervalMillis, cached<Metrics>("metrics")) { send("metrics", Metrics.serializer()) }
 
     /**
      * The GPU pool: which service holds each card *now*, and the instances that could.
@@ -63,15 +79,18 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      * outlives a service that has been stopped.
      */
     fun gpus(intervalMillis: Long = GLANCE_MS): Flow<Poll<GpuPool>> =
-        poll(intervalMillis) { send("gpus", GpuPool.serializer()) }
+        poll(intervalMillis, cached<GpuPool>("gpus")) { send("gpus", GpuPool.serializer()) }
 
     /** The last update run and what it did, newest first. */
-    fun update(): Flow<Poll<UpdateReport>> = poll(UPDATE_MS) { send("update", UpdateReport.serializer()) }
+    fun update(): Flow<Poll<UpdateReport>> =
+        poll(UPDATE_MS, cached<UpdateReport>("update")) { send("update", UpdateReport.serializer()) }
 
     /** What the repo would move to. Expensive to compute, so the slowest poll. */
-    fun updatePreview(): Flow<Poll<UpdatePreview>> = poll(PREVIEW_MS) { send("update/preview", UpdatePreview.serializer()) }
+    fun updatePreview(): Flow<Poll<UpdatePreview>> =
+        poll(PREVIEW_MS, cached<UpdatePreview>("update/preview")) { send("update/preview", UpdatePreview.serializer()) }
 
-    fun containers(): Flow<Poll<Containers>> = poll(CONTAINERS_MS) { send("containers", Containers.serializer()) }
+    fun containers(): Flow<Poll<Containers>> =
+        poll(CONTAINERS_MS, cached<Containers>("containers")) { send("containers", Containers.serializer()) }
 
     /**
      * What the deployed compose defines, whether or not a container is up for it.
@@ -79,12 +98,28 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      * The slowest poll here: the set only moves when the stack is deployed.
      */
     fun stackServices(intervalMillis: Long = STACK_SERVICES_MS): Flow<Poll<StackServices>> =
-        poll(intervalMillis) { send("stack-services", StackServices.serializer()) }
+        poll(intervalMillis, cached<StackServices>("stack-services")) { send("stack-services", StackServices.serializer()) }
 
-    fun llmSettings(): Flow<Poll<LlmSettings>> = poll(LLM_MS) { send("settings/llm", LlmSettings.serializer()) }
+    fun llmSettings(): Flow<Poll<LlmSettings>> =
+        poll(LLM_MS, cached<LlmSettings>("settings/llm")) { send("settings/llm", LlmSettings.serializer()) }
 
     /** A process list nobody reads while they are not looking at it, so nothing polls it here. */
-    fun procs(): Flow<Poll<Procs>> = poll(PROCS_MS) { send("procs", Procs.serializer()) }
+    fun procs(): Flow<Poll<Procs>> =
+        poll(PROCS_MS, cached<Procs>("procs")) { send("procs", Procs.serializer()) }
+
+    /**
+     * The gen overview: the slots, the settings and the in-flight set.
+     *
+     * The one endpoint here that revalidates, and the reason is the metered link — an idle tick
+     * costs headers, so the etag of the body on screen is what the next tick sends and a 304 leaves
+     * that body standing.
+     */
+    fun gen(intervalMillis: Long = GEN_MS): Flow<Poll<GenOverview>> =
+        poll(intervalMillis, cached<GenOverview>("gen")) {
+            send("gen", GenOverview.serializer(), lastEtag).also {
+                if (it is ApiResponse.Success) lastEtag = it.etag
+            }
+        }
 
     // ───────────────────────────── the ones that change something ─────────────────────────────
 
@@ -94,7 +129,7 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      * As slow as [STACK_SERVICES_MS]: the registry moves only when panel-do does.
      */
     fun actions(intervalMillis: Long = STACK_SERVICES_MS): Flow<Poll<Actions>> =
-        poll(intervalMillis) { send("actions", Actions.serializer()) }
+        poll(intervalMillis, cached<Actions>("actions")) { send("actions", Actions.serializer()) }
 
     /**
      * A container verb, one of `start`, `stop` or `restart`.
@@ -141,9 +176,12 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     suspend fun gpuUnreserve(card: Int): Poll<GpuPool> =
         post("gpus/unreserve", apiJson.encodeToString(GpuUnreserveBody(card)), GpuPool.serializer())
 
-    private suspend fun <T> send(path: String, decode: KSerializer<T>): ApiResponse<T> {
+    /** [etag] goes out as `If-None-Match`; only [gen] has one to hand back. */
+    private suspend fun <T : Any> send(path: String, decode: KSerializer<T>, etag: String? = null): ApiResponse<T> {
         val url = requireNotNull(base.resolve(path)) { "panel base must be absolute: $base" }
-        return api.send(Request.Builder().url(url).build(), decode)
+        val request = Request.Builder().url(url).apply { etag?.let { header("If-None-Match", it) } }.build()
+        return api.send(request, decode)
+            .also { if (it is ApiResponse.Success) lastBodies[path] = it.body }
     }
 
     /** A POST, encoded as JSON when the route takes a body and left empty when it does not. */
@@ -164,6 +202,8 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
          * on the way past: neither is a two-second event.
          */
         const val GLANCE_MS = 5_000L
+        /** Cheap to re-check: a 304 is what an unchanged overview answers with. */
+        const val GEN_MS = 5_000L
         const val UPDATE_MS = 10_000L
         const val PREVIEW_MS = 30_000L
         const val STACK_SERVICES_MS = 60_000L

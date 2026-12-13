@@ -16,4 +16,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Panel : NavKey
 
+@Serializable data object Gen : NavKey
+
 @Serializable data object Servitor : NavKey

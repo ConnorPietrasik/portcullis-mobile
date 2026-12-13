@@ -46,7 +46,9 @@ SOURCES=(
 # it, and a guard fails on any @Contextual shape it does not recognise.
 # An object whose additionalProperties is a string enum is the fifth shape and
 # the first that compiles while being wrong: the generator keeps the enum and
-# drops the map, so the field decodes nothing at all.
+# drops the map, so the field decodes nothing at all. A value the document lets
+# be null arrives as anyOf [enum, null], and the map must say the value is
+# nullable or a null on the wire throws the whole model away.
 # Nullable fields arrive without a default, and a blanket one would make an
 # absent field indistinguishable from a null one: the spec's `required` list
 # is what separates them, so a default goes only on a field the document
@@ -114,8 +116,17 @@ repair() { # repair <generated root> <spec path>
         my $props = $schemas->{$name}{properties} || {};
         for my $prop (keys %$props) {
           my $values = $props->{$prop}{additionalProperties};
-          $OF_ENUM{$name}{$prop} = 1
-            if ref $values eq "HASH" && ref $values->{enum} eq "ARRAY";
+          next unless ref $values eq "HASH";
+          my @parts = ($values, @{ $values->{anyOf} || [] });
+          next unless grep { ref $_ eq "HASH" && ref $_->{enum} eq "ARRAY" } @parts;
+          $OF_ENUM{$name}{$prop} =
+            (grep {
+              ref $_ eq "HASH"
+                && (ref $_->{type} eq "ARRAY"
+                  ? grep { $_ eq "null" } @{ $_->{type} }
+                  : ($_->{type} // "") eq "null")
+            } @parts)
+            ? "nullable" : "plain";
         }
       }
     }
@@ -128,13 +139,15 @@ repair() { # repair <generated root> <spec path>
         my $rest = $2;
         my $comma = ($rest =~ s/,\s*$//) ? "," : "";
         my ($type, $default) = $rest =~ m{^([^=]+?)(\s*=.*)?$};
+        $type .= "?" if $of->{$prop} eq "nullable" && $type !~ /\?$/;
         "${head}kotlin.collections.Map<kotlin.String, $type>$default$comma"
       }ge;
-      # The field has to be there and have become a map, closed before any
-      # default. A shape this pass does not recognise must fail here rather
-      # than decode to nothing at runtime.
-      die "$class.$prop is not a map of enums after the repair"
-        unless $_ =~ m{${field}\s+kotlin\.collections\.Map<kotlin\.String, [^=\n]+>(\s*=\s*[^\n]+)?,?\s*$}m;
+      # The field has to be there and have become a map of the value type the
+      # document allows, closed before any default. A shape this pass does not
+      # recognise must fail here rather than decode to nothing at runtime.
+      my $value = $of->{$prop} eq "nullable" ? qr{[^=\n]+\?} : qr{[^=\n?]+};
+      die "$class.$prop is not the map of enums the document allows"
+        unless $_ =~ m{${field}\s+kotlin\.collections\.Map<kotlin\.String, $value>(\s*=\s*[^\n]+)?,?\s*$}m;
     }
   ' || { echo "repair could not retype a map of enums in $1 — the generator's output changed; see the comment above repair()" >&2; exit 1; }
   # Nullable fields get `= null` only where the document marks them optional:

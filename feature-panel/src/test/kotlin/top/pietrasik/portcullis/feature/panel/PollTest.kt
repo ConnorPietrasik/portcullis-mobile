@@ -32,6 +32,28 @@ class PollTest {
     }
 
     @Test
+    fun `a seed is published before the first answer arrives`() {
+        val published = mutableListOf<Poll<String>>()
+
+        runTest {
+            poll(1_000L, "last visit") { ApiResponse.Success("fresh", null) }.take(1).toList(published)
+        }
+
+        assertEquals(Poll("last visit", seeded = true), published.single())
+    }
+
+    @Test
+    fun `a 304 leaves a seed standing`() {
+        val published = mutableListOf<Poll<String>>()
+
+        runTest {
+            poll(1_000L, "last visit") { ApiResponse.NotModified }.take(2).toList(published)
+        }
+
+        assertEquals(listOf(Poll("last visit", seeded = true), Poll("last visit")), published)
+    }
+
+    @Test
     fun `nothing has arrived yet`() {
         assertNull(Poll<String>().body)
         assertNull(Poll<String>().failure)

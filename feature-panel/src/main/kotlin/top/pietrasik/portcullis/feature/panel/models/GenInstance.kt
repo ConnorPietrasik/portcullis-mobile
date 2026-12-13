@@ -63,7 +63,7 @@ data class GenInstance (
     val ip: kotlin.String,
 
     @SerialName(value = "models")
-    val models: GenInstance.Models,
+    val models: kotlin.collections.Map<kotlin.String, GenInstance.Models?>,
 
     @SerialName(value = "mlens")
     val mlens: kotlin.collections.Map<kotlin.String, kotlin.Int>,

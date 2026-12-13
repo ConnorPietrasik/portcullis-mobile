@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The panel: a dial and a needle — the machine's readings, which is what the panel screen is for.
+
+  Fills only, never strokes, and no cutouts: the scale is a half-annulus (an outer arc out, an inner
+  one back) and the needle clears it by a hair, so nothing depends on how a renderer fills a path.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M2.5,15.5 A9.5,9.5 0 0 1 21.5,15.5 L19,15.5 A7,7 0 0 0 5,15.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11.2,15.5 L12,9.6 L12.8,15.5 Z M10.1,15.5 A1.9,1.9 0 0 1 13.9,15.5 A1.9,1.9 0 0 1 10.1,15.5 Z" />
+</vector>

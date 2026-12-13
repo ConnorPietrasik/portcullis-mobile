@@ -1,4 +1,5 @@
-Add a gen page
+Make my minimized blocks stay minimized unless I open them (and vice versa)
+Add the gen composer, queue, gallery, and settings
 Add most of Servitor
 Add the browser parts of Servitor
 Add a settings page for poll intervals; include wifi vs cellular settings

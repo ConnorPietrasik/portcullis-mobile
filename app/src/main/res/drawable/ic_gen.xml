@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gen: a framed picture with a spark where the sun would be — a picture made rather than a picture
+  looked at. The frame's inside is a hole cut with evenOdd, the same hazard as Servitor's prompt.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M2.5,4 H21.5 V20 H2.5 Z M4.5,6 V18 H19.5 V6 Z" />
+    <!-- The hills run past the frame's lower edge into the frame itself: two shapes that only touch
+         can leave a seam between them where the renderer rounds the corner of each. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5.6,19 L10.4,11.6 L13.3,15.3 L15.1,13.1 L18.4,19 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,7 L8.8,8.7 L10.5,9.5 L8.8,10.3 L8,12 L7.2,10.3 L5.5,9.5 L7.2,8.7 Z" />
+</vector>

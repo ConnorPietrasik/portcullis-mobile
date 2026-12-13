@@ -18,6 +18,8 @@ import top.pietrasik.portcullis.core.network.detail
 data class Poll<out T>(
     val body: T? = null,
     val failure: PollFailure? = null,
+    /** True only on the cached body [poll] publishes before its first attempt, which is not an answer. */
+    val seeded: Boolean = false,
 ) {
     /** A body is on screen but the newest attempt failed, so it may not be current. */
     val stale: Boolean get() = body != null && failure != null
@@ -48,12 +50,20 @@ sealed interface PollFailure {
  * Calls [fetch] every [intervalMillis] and publishes what each attempt did, until the collector
  * goes away or the session is refused.
  *
+ * [cached] is the body a previous collection of the same endpoint ended on. It is published before
+ * the first attempt, marked as [Poll.seeded] so a trace does not count it as an answer, and it is
+ * what a 304 then leaves standing rather than blanking.
+ *
  * Leaving a screen cancels the collector, which cancels the request in flight — on a metered link
  * that is the difference between a stopped poll and a finished download.
  */
-internal fun <T> poll(intervalMillis: Long, fetch: suspend () -> ApiResponse<T>): Flow<Poll<T>> =
+internal fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend () -> ApiResponse<T>): Flow<Poll<T>> =
     flow {
         var latest = Poll<T>()
+        if (cached != null) {
+            emit(Poll(cached, seeded = true))
+            latest = Poll(cached)
+        }
         while (true) {
             latest = latest.after(attempt(fetch))
             emit(latest)

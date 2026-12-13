@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="panel_title">Portcullis</string>
+    <string name="panel_title">Panel</string>
 
     <string name="panel_tab_stats">Stats</string>
     <string name="panel_tab_services">Services</string>
@@ -41,7 +41,7 @@
 
     <string name="panel_instances">Instances</string>
     <string name="panel_no_instances">No GPU instances in the deployed compose.</string>
-    <plurals name="panel_cards">
+    <plurals name="cards">
         <item quantity="one">%1$d card</item>
         <item quantity="other">%1$d cards</item>
     </plurals>
@@ -99,4 +99,10 @@
     <string name="panel_sort">sort</string>
     <string name="panel_procs_capped">Only the busiest are shown.</string>
     <string name="panel_no_procs">No processes.</string>
+
+    <string name="gen_title">Gen</string>
+    <string name="gen_slots">Slots</string>
+    <string name="gen_no_slots">No gen slots in the deployed compose.</string>
+    <string name="gen_in_flight">in flight</string>
+    <string name="gen_failed">failed</string>
 </resources>

@@ -29,9 +29,11 @@ internal const val TRACE_MIN_POINTS = 10
 internal fun Flow<Poll<Metrics>>.traced(capacity: Int = TRACE_CAPACITY): Flow<Traced> = flow {
     val recent = ArrayDeque<Metrics>()
     collect { poll ->
-        poll.body?.let {
-            recent.addLast(it)
-            while (recent.size > capacity) recent.removeFirst()
+        if (!poll.seeded) {
+            poll.body?.let {
+                recent.addLast(it)
+                while (recent.size > capacity) recent.removeFirst()
+            }
         }
         emit(Traced(poll, recent.toList()))
     }

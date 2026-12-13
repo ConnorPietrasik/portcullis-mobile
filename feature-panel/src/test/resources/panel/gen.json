@@ -1,0 +1,107 @@
+{
+  "slots": [
+    {
+      "name": "gentp1a",
+      "display": "Gen TP1-A",
+      "cards": 1,
+      "assigned": [5],
+      "holding": [5],
+      "running": true,
+      "container": "gpu-gentp1a",
+      "ip": "172.18.0.12",
+      "models": {"Krea2": "image", "NoctQ-V4": "image", "Moss": "image"},
+      "mlens": {"Krea2": 8192, "NoctQ-V4": 9500, "Moss": 20480},
+      "max_px": {"Krea2": 4194304, "NoctQ-V4": 4300800, "Moss": 4194304},
+      "status": {"state": "running", "stops": [], "blockers": [], "busy": false}
+    },
+    {
+      "name": "gentp1b",
+      "display": "Gen TP1-B",
+      "cards": 1,
+      "assigned": [6],
+      "holding": [],
+      "running": false,
+      "container": null,
+      "ip": "172.18.0.13",
+      "models": {"Krea2": "image", "NoctQ-V4": "image"},
+      "mlens": {"Krea2": 8192, "NoctQ-V4": 9500},
+      "max_px": {"Krea2": 4194304, "NoctQ-V4": 4300800},
+      "status": {
+        "state": "down-idle-stops",
+        "stops": ["idle 12m"],
+        "blockers": ["card 6 held by gpu-tp2 (busy — its jobs finish first)"],
+        "busy": false
+      }
+    },
+    {
+      "name": "gentp2",
+      "display": "Gen TP2",
+      "cards": 2,
+      "assigned": [3, 4],
+      "holding": [],
+      "running": false,
+      "container": null,
+      "ip": "172.18.0.14",
+      "models": {"Minimax-H3-T2V": "video", "NoctQ-V4": "image", "Krea2": null},
+      "mlens": {"Minimax-H3-T2V": 8000, "NoctQ-V4": 30000},
+      "max_px": {"NoctQ-V4": 4300800},
+      "status": {
+        "state": "blocked",
+        "stops": [],
+        "blockers": ["the tp1 slots hold the lane — stop them to start this one"],
+        "busy": false
+      }
+    }
+  ],
+  "instances": [
+    {
+      "name": "gpu-writer",
+      "display": "Writer",
+      "cards": 1,
+      "assigned": [7],
+      "holding": [7],
+      "running": true,
+      "container": "gpu-writer",
+      "ip": "172.18.0.20",
+      "models": {"Writer": "llm"},
+      "mlens": {"Writer": 16384},
+      "max_px": {},
+      "llms": ["Writer"]
+    },
+    {
+      "name": "gpu-gentp1",
+      "display": "Gen TP1",
+      "cards": 2,
+      "assigned": [5, 6],
+      "holding": [5],
+      "running": true,
+      "container": "gpu-gentp1a",
+      "ip": "172.18.0.12",
+      "models": {"Krea2": "image", "NoctQ-V4": "image", "Moss": "image"},
+      "mlens": {"Krea2": 8192, "NoctQ-V4": 9500, "Moss": 20480},
+      "max_px": {"Krea2": 4194304, "NoctQ-V4": 4300800, "Moss": 4194304},
+      "llms": []
+    }
+  ],
+  "enhance_target": {
+    "instance": "gpu-writer",
+    "model": "Writer",
+    "running": true,
+    "ip": "172.18.0.20",
+    "ok": true,
+    "reason": ""
+  },
+  "active": [],
+  "counts": {"all": 41, "active": 0, "image": 33, "video": 6, "edit": 2, "failed": 1},
+  "models": {
+    "Krea2": {"kind": "image", "slots": ["gentp1a", "gentp1b"], "edits": false, "mlen": 8192, "mlen_min": 4096, "max_px": 4194304},
+    "NoctQ-V4": {"kind": "image", "slots": ["gentp1a", "gentp1b", "gentp2"], "edits": true, "mlen": 9500, "mlen_min": 4096, "max_px": 4300800},
+    "Moss": {"kind": "image", "slots": ["gentp1a"], "edits": null, "mlen": 20480, "mlen_min": 4096, "max_px": 4194304},
+    "Minimax-H3-T2V": {"kind": "video", "slots": ["gentp2"], "edits": null, "mlen": 8000, "mlen_min": 4096, "max_px": 0}
+  },
+  "row_model": {"row_px": 256, "ref_rows": 4600, "prompt_rows": 512},
+  "purposes": {"image": "NoctQ-V4", "edit": "NoctQ-V4", "video": "Minimax-H3-T2V"},
+  "enhance": {"enabled": true, "prompts": {}, "instance": "gpu-writer", "model": "Writer"},
+  "negative": {"NoctQ-V4": false},
+  "gc_days": 14
+}

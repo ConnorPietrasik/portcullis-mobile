@@ -1,6 +1,8 @@
 package top.pietrasik.portcullis.feature.panel
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -8,11 +10,13 @@ import mockwebserver3.junit5.StartStop
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
+import top.pietrasik.portcullis.feature.panel.models.GenSlot
 
 /** The panel's endpoints against the payloads it actually answers with. */
 class PanelApiTest {
@@ -35,8 +39,10 @@ class PanelApiTest {
         server.enqueue(MockResponse.Builder().body(fixture(name)).build())
     }
 
-    private fun answer(json: String, code: Int = 200) {
-        server.enqueue(MockResponse.Builder().code(code).body(json).build())
+    private fun answer(json: String, code: Int = 200, etag: String? = null) {
+        server.enqueue(
+            MockResponse.Builder().code(code).apply { etag?.let { addHeader("ETag", it) } }.body(json).build(),
+        )
     }
 
     /** Asserts what one mutation put on the wire: the method, the route and the encoded body. */
@@ -46,6 +52,65 @@ class PanelApiTest {
         assertEquals("POST", request.method)
         assertEquals(target, request.target)
         assertEquals(body, request.body?.utf8())
+    }
+
+    @Test
+    fun `a poll opens on the body it kept`() = runTest {
+        serve("metrics")
+        val first = api.metrics().first().body
+
+        val second = api.metrics().first().body
+
+        assertNotNull(second)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `gen lands on its endpoint and decodes`() = runTest {
+        serve("gen")
+
+        val overview = api.gen().first().body
+
+        assertEquals("/api/gen", server.takeRequest().target)
+        assertEquals(3, overview?.slots?.size)
+        // A slot's models are an object of name to class on the wire, which the generator
+        // collapses to its value type unless the repair retypes it — and a field that
+        // decodes to nothing takes the whole overview with it.
+        assertEquals(listOf("Krea2", "Moss", "NoctQ-V4"), overview?.slots?.first()?.models?.keys?.sorted())
+        assertEquals(GenSlot.Models.image, overview?.slots?.first()?.models?.get("NoctQ-V4"))
+        // The spec lets a model's kind be null, and one null on the wire must not throw.
+        assertNull(overview?.slots?.get(2)?.models?.get("Krea2"))
+        assertEquals(1, overview?.counts?.failed)
+    }
+
+    @Test
+    fun `gen sends the etag of the body already on screen`() = runTest {
+        answer(fixture("gen"), etag = "\"gen-1\"")
+        answer("", code = 304)
+
+        val ticks = api.gen(60_000).take(2).toList()
+
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals("\"gen-1\"", server.takeRequest().headers["If-None-Match"])
+        // The 304 carries no body, so the one on screen stands and nothing is marked stale by it.
+        assertEquals(ticks.first().body, ticks.last().body)
+        assertNull(ticks.last().failure)
+    }
+
+    @Test
+    fun `gen opens on the body it kept and asks with the etag it kept`() = runTest {
+        answer(fixture("gen"), etag = "\"gen-1\"")
+        answer("", code = 304)
+        answer("", code = 304)
+
+        api.gen().take(2).toList()
+        val second = api.gen().take(2).toList()
+
+        assertNotNull(second.first().body)
+        assertEquals(second.first().body, second.last().body)
+        server.takeRequest() // the first visit's first tick
+        server.takeRequest() // the first visit's revalidation
+        assertEquals("\"gen-1\"", server.takeRequest().headers["If-None-Match"]) // the second visit's
     }
 
     @Test

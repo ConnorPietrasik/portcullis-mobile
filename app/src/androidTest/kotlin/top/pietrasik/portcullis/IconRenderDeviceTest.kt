@@ -52,7 +52,8 @@ class IconRenderDeviceTest {
     }
 
     // The home tiles carry the same hazard as the launcher icon: the prompt in Servitor's bubble
-    // is a hole cut with evenOdd, and a renderer that fills it leaves a slab where the glyph is.
+    // and the frame in Gen's are holes cut with evenOdd, and a renderer that fills them leaves a
+    // slab where the picture should be.
     @Test
     fun theServitorPromptIsACutout() {
         val fg = draw(R.drawable.ic_servitor)
@@ -66,10 +67,18 @@ class IconRenderDeviceTest {
     }
 
     @Test
-    fun theGateHasRailsAndGaps() {
-        val fg = draw(R.drawable.ic_portcullis)
-        assertTrue(alphaAt(fg, 8.0, 5.8, 24.0) > 0)   // a rail, clear of an upright
-        assertEquals(0, alphaAt(fg, 8.0, 9.0, 24.0))  // the gap under it
-        assertTrue(alphaAt(fg, 4.7, 9.0, 24.0) > 0)   // an upright between two rails
+    fun theGenFrameIsAFrame() {
+        val fg = draw(R.drawable.ic_gen)
+        assertTrue(alphaAt(fg, 12.0, 5.0, 24.0) > 0)   // the frame's top bar
+        assertEquals(0, alphaAt(fg, 12.0, 8.0, 24.0))  // the sky, clear of both the frame and the spark
+        assertTrue(alphaAt(fg, 7.0, 17.5, 24.0) > 0)   // a hill, inside the frame
+    }
+
+    @Test
+    fun thePanelDialKeepsItsNeedleOffTheScale() {
+        val fg = draw(R.drawable.ic_panel)
+        assertTrue(alphaAt(fg, 12.0, 7.0, 24.0) > 0)   // the scale, over the top
+        assertEquals(0, alphaAt(fg, 12.0, 9.0, 24.0))  // the gap under it, clear of the needle's tip
+        assertTrue(alphaAt(fg, 12.0, 11.5, 24.0) > 0)  // the needle
     }
 }

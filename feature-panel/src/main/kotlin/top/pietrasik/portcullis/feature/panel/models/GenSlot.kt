@@ -63,7 +63,7 @@ data class GenSlot (
     val ip: kotlin.String,
 
     @SerialName(value = "models")
-    val models: GenSlot.Models,
+    val models: kotlin.collections.Map<kotlin.String, GenSlot.Models?>,
 
     @SerialName(value = "mlens")
     val mlens: kotlin.collections.Map<kotlin.String, kotlin.Int>,
