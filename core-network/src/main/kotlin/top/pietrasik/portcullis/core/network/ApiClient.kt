@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.time.Duration
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -44,6 +45,16 @@ val ApiResponse.Refused.detail: JsonElement?
  * Nothing is retried, POST included: the action and GPU endpoints are not idempotent.
  */
 class ApiClient(private val client: OkHttpClient) {
+
+    /**
+     * The same client with a longer read timeout, for the calls that outlast a poll's.
+     *
+     * `newBuilder` shares the connection pool, the dispatcher, the cookie jar and the DNS override,
+     * so the app still has one client. Raising the shared client's own timeout instead would leave a
+     * hung poll hanging for as long.
+     */
+    fun withReadTimeout(readTimeout: Duration): ApiClient =
+        ApiClient(client.newBuilder().readTimeout(readTimeout).build())
 
     suspend fun <T> send(request: Request, decode: KSerializer<T>): ApiResponse<T> {
         val raw = await(client.newCall(xhrHint(request)))

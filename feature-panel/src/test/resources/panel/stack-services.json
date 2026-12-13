@@ -1,0 +1,102 @@
+{
+  "services": [
+    {
+      "name": "authelia",
+      "image": "authelia/authelia:4.33.1",
+      "display": "authelia",
+      "restart": "unless-stopped",
+      "category": "Panel"
+    },
+    {
+      "name": "gpu-gentp1a",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "Gen TP1-A",
+      "restart": "no",
+      "category": "Gen"
+    },
+    {
+      "name": "gpu-gentp1b",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "Gen TP1-B",
+      "restart": "no",
+      "category": "Gen"
+    },
+    {
+      "name": "gpu-gentp2",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "Gen TP2",
+      "restart": "no",
+      "category": "Gen"
+    },
+    {
+      "name": "gpu-tp2",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "LLM TP2",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "gpu-tp2-1",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "LLM TP2 1",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "gpu-tp2-2",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "LLM TP2 2",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "gpu-tp2-3",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "LLM TP2 3",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "gpu-tp4",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "LLM TP4",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "gpu-writer",
+      "image": "stilldeadcode/radiance:latest",
+      "display": "Writer",
+      "restart": "no",
+      "category": "LLM"
+    },
+    {
+      "name": "panel-web",
+      "image": "panel-panel-web:local",
+      "display": "panel-web",
+      "restart": "unless-stopped",
+      "category": "Panel"
+    },
+    {
+      "name": "portfolio",
+      "image": "nginx:stable-alpine",
+      "display": "portfolio",
+      "restart": "unless-stopped",
+      "category": "Web"
+    },
+    {
+      "name": "searxng",
+      "image": "searxng/searxng:latest",
+      "display": "SearXNG",
+      "restart": "unless-stopped",
+      "category": "Search"
+    },
+    {
+      "name": "traefik",
+      "image": "traefik:v3.3.12",
+      "display": "edge router",
+      "restart": "unless-stopped",
+      "category": "Panel"
+    }
+  ]
+}

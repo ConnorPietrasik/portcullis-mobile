@@ -78,8 +78,10 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
 }
 
-// Any value of DEV_UNLOCK builds a debug APK whose session key is not bound to a biometric.
-val devUnlock = providers.environmentVariable("DEV_UNLOCK").map { it.isNotBlank() }.orElse(false)
+// dev/build.sh leaves this on, so a debug APK is ungated unless the environment says otherwise.
+val devUnlock = providers.environmentVariable("DEV_UNLOCK")
+    .map { it.trim().lowercase() !in setOf("", "0", "false") }
+    .orElse(true)
 
 // The LAN address is product knowledge, so it is injected here rather than in :core-*.
 androidComponents {

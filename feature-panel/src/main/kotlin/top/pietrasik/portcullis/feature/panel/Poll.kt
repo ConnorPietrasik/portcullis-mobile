@@ -62,6 +62,15 @@ internal fun <T> poll(intervalMillis: Long, fetch: suspend () -> ApiResponse<T>)
         }
     }
 
+/**
+ * One call that is not a poll, mapped the way a poll's attempt is.
+ *
+ * A button's refusal comes back a [PollFailure] like any other's, so a caller reads a session-gone
+ * one the same way it reads a poll's — deciding what ends the session is the caller's call, not
+ * this function's.
+ */
+internal suspend fun <T> once(fetch: suspend () -> ApiResponse<T>): Poll<T> = Poll<T>().after(attempt(fetch))
+
 private suspend fun <T> attempt(fetch: suspend () -> ApiResponse<T>): Attempt<T> = try {
     Attempt.Answered(fetch())
 } catch (cancelled: CancellationException) {

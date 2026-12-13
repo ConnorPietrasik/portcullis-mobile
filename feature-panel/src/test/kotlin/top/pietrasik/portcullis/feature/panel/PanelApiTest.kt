@@ -7,12 +7,14 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.junit5.StartStop
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 
-/** The six endpoints against the payloads the panel actually answers with. */
+/** The panel's endpoints against the payloads it actually answers with. */
 class PanelApiTest {
 
     // The extension starts whatever this holds; it never constructs one.
@@ -31,6 +33,19 @@ class PanelApiTest {
 
     private fun serve(name: String) {
         server.enqueue(MockResponse.Builder().body(fixture(name)).build())
+    }
+
+    private fun answer(json: String, code: Int = 200) {
+        server.enqueue(MockResponse.Builder().code(code).body(json).build())
+    }
+
+    /** Asserts what one mutation put on the wire: the method, the route and the encoded body. */
+    private suspend fun posts(target: String, body: String?, call: suspend () -> Poll<*>) {
+        call()
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals(target, request.target)
+        assertEquals(body, request.body?.utf8())
     }
 
     @Test
@@ -98,6 +113,17 @@ class PanelApiTest {
         assertTrue(settings!!.fleet.isNotEmpty())
     }
 
+    @Test
+    fun `stack services lands on its endpoint and decodes`() = runTest {
+        serve("stack-services")
+
+        val services = api.stackServices().first().body
+
+        assertEquals("/api/stack-services", server.takeRequest().target)
+        assertEquals(14, services!!.services.size)
+        assertEquals("LLM TP2", services.services.first { it.name == "gpu-tp2" }.display)
+    }
+
     // Without the hint an expired session is a 302 into the portal, which OkHttp follows into a 200
     // full of HTML. :core-network adds it; this is the proof it survives the trip through PanelApi.
     @Test
@@ -116,5 +142,101 @@ class PanelApiTest {
         val failure = api.metrics().first().failure
 
         assertEquals(PollFailure.Refused(401, "not authenticated"), failure)
+    }
+
+    @Test
+    fun `the actions registry decodes, and carries the flag that asks first`() = runTest {
+        serve("actions")
+
+        val actions = api.actions().first().body
+
+        assertEquals("/api/actions", server.takeRequest().target)
+        assertEquals(23, actions!!.actions.size)
+        assertFalse(actions.actions.single { it.name == "start-container" }.confirm)
+        assertTrue(actions.actions.single { it.name == "stop-container" }.confirm)
+    }
+
+    @Test
+    fun `a container verb posts to the container's own route, with no body`() = runTest {
+        answer("""{"ok":true}""")
+
+        val ok = api.containerAction("0123456789ab", "restart").body
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/containers/0123456789ab/restart", request.target)
+        assertEquals(0L, request.bodySize)
+        assertTrue(ok!!.ok)
+    }
+
+    @Test
+    fun `the generic action posts its arguments to the action's route`() = runTest {
+        answer("""{"ok":true,"exit_code":0,"stdout":"","stderr":""}""")
+
+        posts("/api/action/start-service", """{"args":["portfolio"]}""") { api.runAction("start-service", "portfolio") }
+    }
+
+    // `gpus` and `note` are dropped when they hold the server's own default, which is the same
+    // thing the server would have filled in.
+    @Test
+    fun `the GPU mutations post to the pool's routes`() = runTest {
+        repeat(6) { serve("gpus") }
+
+        posts("/api/gpus/assign", """{"service":"gpu-tp2","gpus":"0,1"}""") { api.gpuAssign("gpu-tp2", "0,1") }
+        posts("/api/gpus/assign", """{"service":"gpu-tp2"}""") { api.gpuAssign("gpu-tp2") }
+        posts("/api/gpus/start", """{"service":"gpu-tp2"}""") { api.gpuStart("gpu-tp2") }
+        posts("/api/gpus/stop", """{"service":"gpu-tp2"}""") { api.gpuStop("gpu-tp2") }
+        posts("/api/gpus/autostart", """{"service":"gpu-tp2","enabled":true}""") {
+            api.gpuAutostart("gpu-tp2", true)
+        }
+        posts("/api/gpus/reserve", """{"card":3,"for":"gpu-tp4"}""") { api.gpuReserve(3, "gpu-tp4") }
+    }
+
+    @Test
+    fun `unreserve posts the card alone`() = runTest {
+        serve("gpus")
+
+        posts("/api/gpus/unreserve", """{"card":3}""") { api.gpuUnreserve(3) }
+    }
+
+    @Test
+    fun `a mutation that ran and failed comes back as a 502 carrying panel-do's words`() = runTest {
+        answer("""{"detail":"Error: No such container"}""", code = 502)
+
+        val answer = api.containerAction("0123456789ab", "stop")
+
+        assertNull(answer.body)
+        assertEquals(PollFailure.Refused(502, "Error: No such container"), answer.failure)
+    }
+
+    @Test
+    fun `a mutation that outlived its budget is a 504`() = runTest {
+        answer("""{"detail":"action timed out"}""", code = 504)
+
+        val answer = api.gpuStart("gpu-tp2")
+
+        assertEquals(PollFailure.Refused(504, "action timed out"), answer.failure)
+    }
+
+    // The generic action's route answers 200 for an action that failed, so the reason is in the body
+    // and not in the status.
+    @Test
+    fun `a 200 whose action failed is not a refusal`() = runTest {
+        answer("""{"ok":false,"exit_code":65,"stdout":"","stderr":"invalid args: bad arg"}""")
+
+        val answer = api.runAction("start-service", "--nope")
+
+        assertNull(answer.failure)
+        assertFalse(answer.body!!.ok)
+        assertEquals("invalid args: bad arg", answer.body!!.stderr)
+    }
+
+    @Test
+    fun `a mutation's 401 is the session the edge dropped`() = runTest {
+        answer("""{"detail":"not authenticated"}""", code = 401)
+
+        val failure = api.gpuStop("gpu-tp2").failure
+
+        assertTrue(failure?.isSessionGone == true)
     }
 }

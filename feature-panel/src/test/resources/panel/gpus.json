@@ -1,0 +1,118 @@
+{
+  "cards": 7,
+  "pool": [
+    { "index": 0, "holder": "gpu-tp2", "reserved": null },
+    { "index": 1, "holder": "gpu-tp2", "reserved": null },
+    { "index": 2, "holder": "gpu-tp2-1", "reserved": null },
+    { "index": 3, "holder": "gpu-writer", "reserved": null },
+    { "index": 4, "holder": "gpu-gentp1a", "reserved": null },
+    { "index": 5, "holder": "gpu-gentp1b", "reserved": null },
+    { "index": 6, "holder": null, "reserved": { "for": "gpu-tp4", "note": "PCIe5 x8" } }
+  ],
+  "instances": [
+    {
+      "name": "gpu-tp2",
+      "display": "LLM TP2",
+      "cards_needed": 2,
+      "state": "running",
+      "running": true,
+      "autostart": true,
+      "private": false,
+      "assigned": [0, 1],
+      "holding": [0, 1]
+    },
+    {
+      "name": "gpu-tp2-1",
+      "display": "LLM TP2 1",
+      "cards_needed": 2,
+      "state": "running",
+      "running": true,
+      "autostart": true,
+      "private": false,
+      "assigned": [2, 3],
+      "holding": [2]
+    },
+    {
+      "name": "gpu-tp2-2",
+      "display": "LLM TP2 2",
+      "cards_needed": 2,
+      "state": "exited",
+      "running": false,
+      "autostart": false,
+      "private": false,
+      "assigned": null,
+      "holding": null
+    },
+    {
+      "name": "gpu-tp2-3",
+      "display": "LLM TP2 3",
+      "cards_needed": 2,
+      "state": "none",
+      "running": false,
+      "autostart": false,
+      "private": false,
+      "assigned": null,
+      "holding": null
+    },
+    {
+      "name": "gpu-tp4",
+      "display": "LLM TP4",
+      "cards_needed": 4,
+      "state": "exited",
+      "running": false,
+      "autostart": false,
+      "private": false,
+      "assigned": [3, 4, 5, 6],
+      "holding": null
+    },
+    {
+      "name": "gpu-writer",
+      "display": "Writer",
+      "cards_needed": 1,
+      "state": "running",
+      "running": true,
+      "autostart": false,
+      "private": false,
+      "assigned": [3],
+      "holding": [3]
+    },
+    {
+      "name": "gpu-gentp1a",
+      "display": "Gen TP1-A",
+      "cards_needed": 1,
+      "state": "running",
+      "running": true,
+      "autostart": true,
+      "private": true,
+      "assigned": [4],
+      "holding": [4]
+    },
+    {
+      "name": "gpu-gentp1b",
+      "display": "Gen TP1-B",
+      "cards_needed": 1,
+      "state": "running",
+      "running": true,
+      "autostart": true,
+      "private": true,
+      "assigned": [5],
+      "holding": [5]
+    },
+    {
+      "name": "gpu-gentp2",
+      "display": "Gen TP2",
+      "cards_needed": 2,
+      "state": "exited",
+      "running": false,
+      "autostart": false,
+      "private": true,
+      "assigned": null,
+      "holding": null
+    }
+  ],
+  "autostart": ["gpu-tp2", "gpu-tp2-1", "gpu-gentp1a", "gpu-gentp1b"],
+  "warnings": [
+    "LLM TP2 1 is assigned cards 2, 3 but holds 2 — 3 has gone to Writer",
+    "LLM TP4 needs 4 cards and 6 is reserved for it"
+  ]
+}

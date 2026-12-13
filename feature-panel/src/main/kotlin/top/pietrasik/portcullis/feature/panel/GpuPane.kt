@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,19 +65,7 @@ fun GpuPane(api: PanelApi, onSessionGone: () -> Unit) {
 
         when {
             cards.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val dedicated = cards.filter { it.reservedFor != null }
-                cards.filter { it.reservedFor == null }.forEach { card -> GpuRow(card, claims[card.rocrIndex]) }
-                if (dedicated.isNotEmpty()) {
-                    // Below the pool rather than interleaved: a card the ledger has handed to a
-                    // service is not one the next thing to run could be given.
-                    Text(
-                        stringResource(R.string.panel_gpu_dedicated),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    dedicated.forEach { card -> GpuRow(card, claims[card.rocrIndex]) }
-                }
+                GpuCards(cards, claims)
             }
             readings.body != null -> EmptyState(stringResource(R.string.panel_gpu_none))
             readings.failure != null -> ErrorState(stringResource(readings.failure.messageRes))

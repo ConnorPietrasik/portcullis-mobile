@@ -40,10 +40,11 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 
 ## Dev
 - Use dev/env.sh to get JDK
-- Build for the phone with `DEV_UNLOCK=1` to avoid fingerprint prompts
+- Build for the phone with `dev/device.sh run`. A debug build stores the session ungated for convenience.
 
 ## Definition of Done
 Must pass:
 - dev/build.sh lint
 - dev/build.sh test
 - Sweep your changes to make sure no verbose comments / docs slipped by, and that nothing left behind only makes sense to someone who was here
+- Install on the phone and visually verify that everything is good

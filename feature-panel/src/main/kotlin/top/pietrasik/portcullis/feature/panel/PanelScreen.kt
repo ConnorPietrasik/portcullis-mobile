@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,7 +28,6 @@ import top.pietrasik.portcullis.core.ui.LoadingState
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
-import top.pietrasik.portcullis.feature.panel.models.Container
 import top.pietrasik.portcullis.feature.panel.models.Disk
 import top.pietrasik.portcullis.feature.panel.models.Metrics
 import top.pietrasik.portcullis.feature.panel.models.Proc
@@ -37,39 +37,86 @@ import kotlinx.coroutines.flow.emptyFlow
 import java.math.BigDecimal
 import kotlin.math.roundToInt
 
+/** Which half of the sub-app is showing. */
+private enum class PanelTab { Stats, Services }
+
 /**
- * The panel's overview, read-only: the numbers the web Overview shows and no control that could
- * change the server.
+ * The portcullis sub-app: the machine's readings, and the services on it.
  *
- * One slab per endpoint, so an endpoint that is down costs its slab and not the screen. Every slab
- * folds to its title, and a folded one stops polling: the page should not spend the metered link on
- * readings nobody has asked to see.
+ * The tabs are state rather than two nav entries, so back leaves the sub-app instead of hopping
+ * between them, and only the open tab is composed — which is what stops the other one polling.
  */
 @Composable
 fun PanelScreen(api: PanelApi, onSessionGone: () -> Unit) {
-    // The machine's three slabs are held here rather than in themselves because they share the
-    // poll, and the poll is only worth running while one of them is open.
-    var machineOpen by rememberSaveable { mutableStateOf(true) }
-    var gpusOpen by rememberSaveable { mutableStateOf(true) }
-    var storageOpen by rememberSaveable { mutableStateOf(true) }
-
-    val machine = tracedMetrics(api, machineOpen || gpusOpen || storageOpen)
-    RefusalEffect(machine.value.poll.failure, onSessionGone)
+    var tab by rememberSaveable { mutableStateOf(PanelTab.Stats) }
+    // The controls outlive the tab that raises them, so a mutation still in flight when the tab is
+    // left keeps them dark on the next visit, and the answer it comes back with stays readable.
+    val controls = remember(api) { Controls() }
 
     ScaffoldScreen(
         title = stringResource(R.string.panel_title),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        MachineSlab(machine.value, machineOpen) { machineOpen = !machineOpen }
-        GpusSlab(api, machine.value.poll, onSessionGone, gpusOpen) { gpusOpen = !gpusOpen }
-        StorageSlab(machine.value.poll, storageOpen) { storageOpen = !storageOpen }
-        UpdateSection(api, onSessionGone)
-        PreviewSection(api, onSessionGone)
-        ContainersSection(api, onSessionGone)
-        FleetSection(api, onSessionGone)
-        ProcessesSection(api, onSessionGone)
+        Tabs(tab) { tab = it }
+        when (tab) {
+            PanelTab.Stats -> StatsTab(api, onSessionGone)
+            PanelTab.Services -> ServicesTab(api, controls, onSessionGone)
+        }
     }
+}
+
+/**
+ * The two tabs.
+ *
+ * [Option] colours the open one, which is the rule every row of choices here follows: lit means
+ * chosen, whether the choice is where you are or what the list is ordered by.
+ */
+@Composable
+private fun Tabs(tab: PanelTab, onTab: (PanelTab) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PanelTab.entries.forEach { option ->
+            Option(
+                stringResource(
+                    when (option) {
+                        PanelTab.Stats -> R.string.panel_tab_stats
+                        PanelTab.Services -> R.string.panel_tab_services
+                    },
+                ),
+                option == tab,
+            ) { onTab(option) }
+        }
+    }
+}
+
+/**
+ * The machine, read-only: the numbers the web Overview shows and no control that could change the
+ * server.
+ *
+ * One slab per endpoint, so an endpoint that is down costs its slab and not the screen. Every slab
+ * folds to its title, and a folded one stops polling: the page should not spend the metered link on
+ * readings nobody has asked to see.
+ */
+@Composable
+private fun StatsTab(api: PanelApi, onSessionGone: () -> Unit) {
+    // The machine's two slabs are held here rather than in themselves because they share the
+    // poll, and the poll is only worth running while one of them is open.
+    var machineOpen by rememberSaveable { mutableStateOf(true) }
+    var storageOpen by rememberSaveable { mutableStateOf(true) }
+
+    val machine = tracedMetrics(api, machineOpen || storageOpen)
+    RefusalEffect(machine.value.poll.failure, onSessionGone)
+
+    MachineSlab(machine.value, machineOpen) { machineOpen = !machineOpen }
+    StorageSlab(machine.value.poll, storageOpen) { storageOpen = !storageOpen }
+    UpdateSection(api, onSessionGone)
+    PreviewSection(api, onSessionGone)
+    FleetSection(api, onSessionGone)
+    ProcessesSection(api, onSessionGone)
 }
 
 // ─────────────────────────── the machine, from one poll ───────────────────────────
@@ -225,44 +272,6 @@ private fun HottestSensor(metrics: Metrics) {
 }
 
 @Composable
-private fun GpusSlab(
-    api: PanelApi,
-    poll: Poll<Metrics>,
-    onSessionGone: () -> Unit,
-    open: Boolean,
-    onToggle: () -> Unit,
-) {
-    // The pool says who holds a card *now*. The readings' `reserved_for` is the ledger's claim,
-    // which outlives the service it was given to, so on its own every busy card reads as free.
-    val pool = polled(api, open) { gpus() }
-    RefusalEffect(pool.value.failure, onSessionGone)
-
-    Section(R.string.panel_gpus, open, onToggle, poll) { metrics ->
-        val cards = metrics.gpus
-        val claims = claimsOf(cards, pool.value.body)
-        val poolFailure = pool.value.failure
-        when {
-            cards.isEmpty() -> EmptyState(stringResource(R.string.panel_gpu_none))
-            else -> {
-                // The reserved cards sit below the pool rather than among it: a card the ledger has
-                // handed to a service is not one the next thing to run could be given.
-                val dedicated = cards.filter { it.reservedFor != null }
-                cards.filter { it.reservedFor == null }.forEach { GpuRow(it, claims[it.rocrIndex]) }
-                if (dedicated.isNotEmpty()) {
-                    Footnote(stringResource(R.string.panel_gpu_dedicated))
-                    dedicated.forEach { GpuRow(it, claims[it.rocrIndex]) }
-                }
-                if (pool.value.stale) {
-                    Footnote(stringResource(R.string.panel_stale))
-                } else if (poolFailure != null) {
-                    Footnote(stringResource(poolFailure.messageRes), Tone.Crit)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun StorageSlab(poll: Poll<Metrics>, open: Boolean, onToggle: () -> Unit) {
     Section(R.string.panel_storage, open, onToggle, poll) { metrics ->
         if (metrics.disks.isEmpty()) {
@@ -345,30 +354,6 @@ private fun PreviewSection(api: PanelApi, onSessionGone: () -> Unit) {
 }
 
 @Composable
-private fun ContainersSection(api: PanelApi, onSessionGone: () -> Unit) {
-    Collapsible(R.string.panel_containers, api, onSessionGone, fetch = { containers() }) { containers ->
-        if (containers.containers.isEmpty()) {
-            EmptyState(stringResource(R.string.panel_no_containers))
-        } else {
-            val running = containers.containers.count { it.state.equals("running", ignoreCase = true) }
-            Reading(stringResource(R.string.panel_running), "$running / ${containers.containers.size}")
-            containers.containers.forEach { ContainerRow(it) }
-        }
-    }
-}
-
-@Composable
-private fun ContainerRow(container: Container) {
-    val private = container.`private`.takeIf { it }?.let { " · ${stringResource(R.string.panel_private)}" }.orEmpty()
-    // The state beside the name and the image under it: an image reference is long enough that on
-    // one line it would push the name out of the row, and the name is the part being read.
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Reading(container.name, container.state)
-        Footnote(container.image + private)
-    }
-}
-
-@Composable
 private fun FleetSection(api: PanelApi, onSessionGone: () -> Unit) {
     Collapsible(R.string.panel_fleet, api, onSessionGone, fetch = { llmSettings() }) { settings ->
         if (settings.fleet.isEmpty()) {
@@ -410,7 +395,6 @@ private fun ProcessesSection(api: PanelApi, onSessionGone: () -> Unit) {
 /** Which figure orders the list. Both read biggest-first, so there is nothing else to choose. */
 @Composable
 private fun SortRow(sort: ProcSort, onSort: (ProcSort) -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -418,19 +402,15 @@ private fun SortRow(sort: ProcSort, onSort: (ProcSort) -> Unit) {
     ) {
         Footnote(stringResource(R.string.panel_sort), modifier = Modifier.weight(1f))
         ProcSort.entries.forEach { option ->
-            TextButton(onClick = { onSort(option) }) {
-                Text(
-                    stringResource(
-                        when (option) {
-                            ProcSort.Cpu -> R.string.panel_cpu
-                            ProcSort.Memory -> R.string.panel_memory
-                        },
-                    ),
-                    // Fire is the colour of a thing that can be tapped, so it goes on the option
-                    // that is not chosen: the chosen one is already the order the list is in.
-                    color = if (option == sort) muted else MaterialTheme.colorScheme.primary,
-                )
-            }
+            Option(
+                stringResource(
+                    when (option) {
+                        ProcSort.Cpu -> R.string.panel_cpu
+                        ProcSort.Memory -> R.string.panel_memory
+                    },
+                ),
+                option == sort,
+            ) { onSort(option) }
         }
     }
 }
@@ -444,14 +424,35 @@ private fun ProcRow(proc: Proc) {
 // ─────────────────────────── the frame ───────────────────────────
 
 /**
- * An endpoint's poll, held across recompositions.
+ * An endpoint's poll, held across recompositions and open to a body that arrived some other way.
  *
- * `collectAsState` keys its collection on the flow, and every emission recomposes — so a flow
- * built in the composition would be torn down and restarted by its own first result.
+ * [adopt] is how a mutation's answer reaches the screen: a GPU mutation replies with the pool it has
+ * just made, and waiting up to an interval for the next poll to carry the same body would leave the
+ * tab a poll behind the button that was pressed.
+ */
+internal class Polling<T> internal constructor(private val latest: MutableState<Poll<T>>) {
+    val value: Poll<T> get() = latest.value
+
+    fun adopt(body: T) {
+        latest.value = Poll(body)
+    }
+}
+
+/**
+ * [Polling] for one endpoint, collected while [active] and stopped when it is not.
+ *
+ * The collection is a `LaunchedEffect` rather than `collectAsState`, which keys its collection on the
+ * flow: a flow built in the composition would be torn down and restarted by its own first result.
+ * Leaving composition cancels it, and so the request in flight.
  */
 @Composable
-internal fun <T> polled(api: PanelApi, active: Boolean = true, fetch: PanelApi.() -> Flow<Poll<T>>): State<Poll<T>> =
-    remember(api, active) { if (active) api.fetch() else emptyFlow() }.collectAsState(Poll())
+internal fun <T> polled(api: PanelApi, active: Boolean = true, fetch: PanelApi.() -> Flow<Poll<T>>): Polling<T> {
+    val latest = remember(api) { mutableStateOf(Poll<T>()) }
+    LaunchedEffect(api, active) {
+        if (active) api.fetch().collect { latest.value = it }
+    }
+    return remember(latest) { Polling(latest) }
+}
 
 /** [polled] for the one endpoint this screen also trends: the bodies ride along with each answer. */
 @Composable
@@ -482,6 +483,26 @@ private fun <T> Collapsible(
     Section(title, open, { open = !open }, poll.value, content)
 }
 
+/**
+ * One option in a row of them, lit while it is the chosen one.
+ *
+ * The colour is decided here and nowhere else, so the tab strip, the sort row and the controls on a
+ * row cannot drift apart: a reader reads lit as current.
+ */
+@Composable
+internal fun Option(text: String, chosen: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val colour = when {
+        // An explicit colour overrides Material's own disabled tint, so a control that will not
+        // answer has to be made to look like it.
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)
+        chosen -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    TextButton(onClick = onClick, enabled = enabled) {
+        Text(text, color = colour)
+    }
+}
+
 /** The row every slab is headed by. */
 @Composable
 private fun Header(title: String, open: Boolean) {
@@ -504,7 +525,7 @@ private fun Header(title: String, open: Boolean) {
  * stale are handled here, once; what is left for the caller is the reading.
  */
 @Composable
-private fun <T> Section(
+internal fun <T> Section(
     title: Int,
     open: Boolean,
     onToggle: () -> Unit,
@@ -533,6 +554,8 @@ internal val PollFailure.messageRes
     @Composable get() = when {
         // The vault still holds a session the edge has dropped, so the way out is to start over.
         isSessionGone -> R.string.panel_session_gone
+        // panel-api answers 504 of its own accord when an action outlives its budget.
+        this is PollFailure.Refused && status == 504 -> R.string.panel_timed_out
         this is PollFailure.Refused -> R.string.panel_refused
         else -> R.string.panel_unreachable
     }
@@ -557,6 +580,7 @@ private fun statusTone(state: UpdateState): Tone? {
 }
 
 private const val CPU_TEMP_FLOOR = 20.0
-private const val OPEN_MARK = "\u25BE"
-private const val SHUT_MARK = "\u25B8"
+private const val DisabledAlpha = 0.38f
+internal const val OPEN_MARK = "\u25BE"
+internal const val SHUT_MARK = "\u25B8"
 private val LOAD_SPANS = listOf("1m", "5m", "15m")

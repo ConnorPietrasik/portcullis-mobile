@@ -1,6 +1,4 @@
-Make the panel stats look good
-Add a page that combines services and GPUs
-Add a setting for poll interval per page; include wifi vs cellular settings
 Add a gen page
 Add most of Servitor
 Add the browser parts of Servitor
+Add a settings page for poll intervals; include wifi vs cellular settings

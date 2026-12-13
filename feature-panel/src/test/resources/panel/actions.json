@@ -1,0 +1,227 @@
+{
+  "actions": [
+    {
+      "name": "autoupdate-toggle",
+      "summary": "Enable (on) or disable (off) the daily auto-update timer",
+      "group": "updates",
+      "arity": 1,
+      "patterns": [
+        "^(on|off)$"
+      ],
+      "timeout_sec": 30,
+      "confirm": true
+    },
+    {
+      "name": "edge-ips",
+      "summary": "edge-network endpoints: containerID → {Name, IPv4Address} (JSON on stdout)",
+      "group": "containers",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 15,
+      "confirm": false
+    },
+    {
+      "name": "gpu-apply",
+      "summary": "(Re)create + start a gpu-* instance on the override's GPU set",
+      "group": "gpu",
+      "arity": 1,
+      "patterns": [
+        "^gpu-[a-z0-9][a-z0-9-]{0,62}$"
+      ],
+      "timeout_sec": 300,
+      "confirm": true
+    },
+    {
+      "name": "gpu-fleet",
+      "summary": "Fleet instances + cards needed (JSON on stdout)",
+      "group": "gpu",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 20,
+      "confirm": false
+    },
+    {
+      "name": "gpu-live",
+      "summary": "Live fleet containers: state + ROCR_VISIBLE_DEVICES holds (JSON on stdout)",
+      "group": "gpu",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 20,
+      "confirm": false
+    },
+    {
+      "name": "gpu-stop",
+      "summary": "Stop a gpu-* instance (container kept, cards released)",
+      "group": "gpu",
+      "arity": 1,
+      "patterns": [
+        "^gpu-[a-z0-9][a-z0-9-]{0,62}$"
+      ],
+      "timeout_sec": 90,
+      "confirm": true
+    },
+    {
+      "name": "list-containers",
+      "summary": "List all containers (JSON Lines on stdout)",
+      "group": "containers",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 15,
+      "confirm": false
+    },
+    {
+      "name": "list-services",
+      "summary": "Deployed compose services with the panel.manage label (JSON on stdout)",
+      "group": "services",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 15,
+      "confirm": false
+    },
+    {
+      "name": "prune-docker",
+      "summary": "Prune dangling images + build cache (never containers or networks)",
+      "group": "containers",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 300,
+      "confirm": true
+    },
+    {
+      "name": "restart-container",
+      "summary": "Restart a container (12-hex ID)",
+      "group": "containers",
+      "arity": 1,
+      "patterns": [
+        "^[0-9a-f]{12}$"
+      ],
+      "timeout_sec": 90,
+      "confirm": true
+    },
+    {
+      "name": "restart-service",
+      "summary": "Restart a systemd service",
+      "group": "services",
+      "arity": 1,
+      "patterns": [
+        "^[a-zA-Z0-9][a-zA-Z0-9._@-]*\\.service$"
+      ],
+      "timeout_sec": 30,
+      "confirm": true
+    },
+    {
+      "name": "servitor-doctor",
+      "summary": "Run the servitor deploy doctor (guest certification + firewall probes + live prompt + live search)",
+      "group": "servitor",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 600,
+      "confirm": false
+    },
+    {
+      "name": "servitor-status",
+      "summary": "Servitor VM state + guest /healthz probe (read-only)",
+      "group": "servitor",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 30,
+      "confirm": false
+    },
+    {
+      "name": "servitor-sync",
+      "summary": "Push the host checkout (config/lib/app + key slice) into the servitor VM; never blocks a run",
+      "group": "servitor",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 600,
+      "confirm": true
+    },
+    {
+      "name": "servitor-vm-restart",
+      "summary": "Reboot the servitor VM (planned; boot reconciliation handles the unclean path)",
+      "group": "servitor",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 60,
+      "confirm": true
+    },
+    {
+      "name": "start-container",
+      "summary": "Start a stopped container (12-hex ID)",
+      "group": "containers",
+      "arity": 1,
+      "patterns": [
+        "^[0-9a-f]{12}$"
+      ],
+      "timeout_sec": 60,
+      "confirm": false
+    },
+    {
+      "name": "start-service",
+      "summary": "Create + start a deployed compose service (revives a pruned one)",
+      "group": "services",
+      "arity": 1,
+      "patterns": [
+        "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+      ],
+      "timeout_sec": 300,
+      "confirm": true
+    },
+    {
+      "name": "stop-container",
+      "summary": "Stop a running container (12-hex ID)",
+      "group": "containers",
+      "arity": 1,
+      "patterns": [
+        "^[0-9a-f]{12}$"
+      ],
+      "timeout_sec": 60,
+      "confirm": true
+    },
+    {
+      "name": "update-preview",
+      "summary": "What the next update would apply: clone git facts + line files (JSON)",
+      "group": "updates",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 30,
+      "confirm": false
+    },
+    {
+      "name": "update-report",
+      "summary": "Last update's before→after: state + live images + version labels + log tail (JSON)",
+      "group": "updates",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 30,
+      "confirm": false
+    },
+    {
+      "name": "update-rollback",
+      "summary": "Full rollback to the last update's snapshot (detached; re-gated)",
+      "group": "updates",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 300,
+      "confirm": true
+    },
+    {
+      "name": "update-run",
+      "summary": "Launch the gated stack update (detached; skips when the clone has uncommitted changes)",
+      "group": "updates",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 300,
+      "confirm": true
+    },
+    {
+      "name": "update-run-force",
+      "summary": "Launch the gated stack update even with uncommitted clone changes (detached)",
+      "group": "updates",
+      "arity": 0,
+      "patterns": [],
+      "timeout_sec": 300,
+      "confirm": true
+    }
+  ]
+}

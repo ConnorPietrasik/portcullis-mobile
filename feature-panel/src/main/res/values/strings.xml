@@ -2,11 +2,16 @@
 <resources>
     <string name="panel_title">Portcullis</string>
 
+    <string name="panel_tab_stats">Stats</string>
+    <string name="panel_tab_services">Services</string>
+
     <string name="panel_loading">Waiting for the first reading…</string>
     <string name="panel_stale">Last attempt failed — this reading may be out of date.</string>
     <string name="panel_unreachable">Could not reach the panel.</string>
     <string name="panel_refused">The panel refused this request.</string>
+    <string name="panel_timed_out">The panel gave up waiting for the action.</string>
     <string name="panel_session_gone">The edge no longer accepts this session. Sign out and back in.</string>
+    <string name="panel_action_failed">The action failed without saying why.</string>
 
     <string name="panel_machine">Machine</string>
     <string name="panel_up">up %1$s</string>
@@ -34,6 +39,40 @@
     <string name="panel_gpu_dedicated">reserved</string>
     <string name="panel_gpu_free">free</string>
 
+    <string name="panel_instances">Instances</string>
+    <string name="panel_no_instances">No GPU instances in the deployed compose.</string>
+    <plurals name="panel_cards">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
+    <string name="panel_holds">holds</string>
+    <string name="panel_boot">boot</string>
+
+    <string name="panel_start">start</string>
+    <string name="panel_stop">stop</string>
+    <string name="panel_restart">restart</string>
+    <string name="panel_pick">cards</string>
+    <string name="panel_auto">auto</string>
+    <string name="panel_reserve">reserve</string>
+    <string name="panel_unreserve">unreserve</string>
+    <string name="panel_apply">apply</string>
+    <string name="panel_cancel">cancel</string>
+    <string name="panel_run">run</string>
+
+    <string name="panel_pick_title">Cards for %1$s</string>
+    <string name="panel_picked">%1$d of %2$d picked</string>
+    <string name="panel_auto_note">The pool takes the cards reserved for this instance first, then the lowest free ones.</string>
+    <string name="panel_reserve_title">Reserve a card</string>
+    <string name="panel_card">card</string>
+    <string name="panel_for_service">for</string>
+
+    <string name="panel_ask_start">Start %1$s?</string>
+    <string name="panel_ask_stop">Stop %1$s?</string>
+    <string name="panel_ask_restart">Restart %1$s?</string>
+    <string name="panel_ask_create">Create and start %1$s?</string>
+    <string name="panel_ask_assign">Run %1$s on cards %2$s? The model reloads.</string>
+    <string name="panel_ask_relane">Move %1$s to the cards the pool picks? The model reloads.</string>
+
     <string name="panel_update">Update</string>
     <string name="panel_update_state">state</string>
     <string name="panel_update_last">last update</string>
@@ -48,6 +87,9 @@
     <string name="panel_running">running</string>
     <string name="panel_no_containers">No containers on this host.</string>
     <string name="panel_private">private</string>
+
+    <string name="panel_defined">Defined, no container</string>
+    <string name="panel_no_defined">Every defined service has a container.</string>
 
     <string name="panel_fleet">LLM fleet</string>
     <string name="panel_fleet_active">active</string>

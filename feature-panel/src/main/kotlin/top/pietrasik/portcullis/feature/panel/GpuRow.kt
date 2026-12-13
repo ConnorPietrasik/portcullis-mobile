@@ -16,6 +16,22 @@ import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.feature.panel.models.GpuCard
 
 /**
+ * The cards, the unreserved ones first.
+ *
+ * A card the ledger has handed to a service is not one the next thing to run could be given, so it
+ * sits below the pool behind its own caption rather than among the cards a start could claim.
+ */
+@Composable
+internal fun GpuCards(cards: List<GpuCard>, claims: Map<Int, Claim>) {
+    val dedicated = cards.filter { it.reservedFor != null }
+    cards.filter { it.reservedFor == null }.forEach { GpuRow(it, claims[it.rocrIndex]) }
+    if (dedicated.isNotEmpty()) {
+        Footnote(stringResource(R.string.panel_gpu_dedicated))
+        dedicated.forEach { GpuRow(it, claims[it.rocrIndex]) }
+    }
+}
+
+/**
  * One card, on whichever screen lists them: how busy, who has it, how much memory is gone and how
  * hot it is running.
  *
