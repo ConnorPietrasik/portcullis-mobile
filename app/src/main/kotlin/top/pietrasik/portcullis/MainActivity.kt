@@ -37,6 +37,7 @@ import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.feature.panel.GenComposeScreen
 import top.pietrasik.portcullis.feature.panel.GenScreen
 import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
 import top.pietrasik.portcullis.feature.panel.PanelApi
@@ -212,10 +213,15 @@ private fun SignedIn(
                         api = panel,
                         folds = folds,
                         listed = queueLimit,
+                        onOpenCompose = { backStack.add(GenCompose) },
                         onOpenSettings = { backStack.add(GenSettings) },
                         onSessionGone = onSessionGone,
                     )
                 }
+            }
+            entry<GenCompose> {
+                // No store to wait for: the composer reads the fleet and writes one job.
+                GenComposeScreen(api = panel, onSessionGone = onSessionGone)
             }
             entry<GenSettings> {
                 if (queueLimit.ready.value) {

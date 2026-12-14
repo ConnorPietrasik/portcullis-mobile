@@ -18,7 +18,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Gen : NavKey
 
-/** Reached from the gen screen's gear, so it is an entry of its own rather than a popup over [Gen]. */
+/**
+ * Reached from the gen screen, so these are entries of their own rather than popups over [Gen]: the
+ * composer is a form and settings a page, and neither has room in a fold.
+ */
+@Serializable data object GenCompose : NavKey
+
 @Serializable data object GenSettings : NavKey
 
 @Serializable data object Servitor : NavKey

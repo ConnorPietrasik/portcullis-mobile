@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Compose: a pencil, the one glyph for writing something. Two shapes that share an edge — the shaft
+  and the point — so they are drawn as separate paths rather than one that folds back on itself.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.2,14.2 L17.2,3.2 L20.8,6.8 L9.8,17.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.2,14.2 L9.8,17.8 L3.6,20.4 Z" />
+</vector>

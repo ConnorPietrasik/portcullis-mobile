@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.feature.panel.models.GenJob
+import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
 import kotlinx.serialization.json.JsonNull
@@ -405,6 +406,46 @@ class PanelApiTest {
 
         assertNull(answer.body)
         assertEquals(PollFailure.Refused(400, "purposes.edit: 'Krea2' refuses /v1/images/edits"), answer.failure)
+    }
+
+    // The composer's whole contract in one call: the body it builds, and the record the route makes
+    // from it, which is how the screen names what it queued.
+    @Test
+    fun `the composer posts its body to the jobs route and lands on the record`() = runTest {
+        answer(
+            """{"id":"job-000124","model":"NoctQ-V4","kind":"image","prompt":"a red fox in fresh snow","enhance":true,"params":{"size":"1344x768","seed":-1},"state":"queued","created_at":1765000000}""",
+            code = 201,
+        )
+
+        val queued = api.createGenJob(
+            GenJobBody(
+                model = "NoctQ-V4",
+                prompt = "a red fox in fresh snow",
+                params = mapOf("size" to JsonPrimitive("1344x768"), "seed" to JsonPrimitive(-1L)),
+            ),
+        )
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/gen/jobs", request.target)
+        assertEquals(
+            """{"model":"NoctQ-V4","prompt":"a red fox in fresh snow","params":{"size":"1344x768","seed":-1}}""",
+            request.body?.utf8(),
+        )
+        assertEquals("job-000124", queued.body?.id)
+        assertEquals(GenJob.State.queued, queued.body?.state)
+    }
+
+    // A refusal at create is the server's own words about the frame, and they are worth showing
+    // rather than a summary of the status.
+    @Test
+    fun `a job the route refuses comes back with its words`() = runTest {
+        answer("""{"detail":"'Minimax-H3-T2V' is a video model"}""", code = 400)
+
+        val answer = api.createGenJob(GenJobBody(model = "Minimax-H3-T2V", prompt = "p"))
+
+        assertNull(answer.body)
+        assertEquals(PollFailure.Refused(400, "'Minimax-H3-T2V' is a video model"), answer.failure)
     }
 
     // The page is the phone's own choice, so it goes out on the wire and keys its own entry.

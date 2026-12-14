@@ -38,6 +38,7 @@ fun GenScreen(
     api: PanelApi,
     folds: Folds,
     listed: QueueLimit,
+    onOpenCompose: () -> Unit,
     onOpenSettings: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -46,6 +47,13 @@ fun GenScreen(
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
+            IconButton(onClick = onOpenCompose) {
+                Icon(
+                    painterResource(R.drawable.ic_compose),
+                    contentDescription = stringResource(R.string.gen_compose),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     painterResource(R.drawable.ic_gear),

@@ -117,6 +117,30 @@
     <string name="gen_ago">%1$s ago</string>
     <string name="gen_capped">Only the newest are shown.</string>
 
+    <string name="gen_compose">Compose</string>
+    <string name="gen_compose_model">model</string>
+    <string name="gen_compose_prompt">prompt</string>
+    <string name="gen_compose_negative">negative</string>
+    <string name="gen_compose_size">size</string>
+    <string name="gen_compose_half">÷2</string>
+    <string name="gen_compose_double">×2</string>
+    <string name="gen_compose_size_gate">create refuses that size — two to four digits a side.</string>
+    <string name="gen_compose_seconds">seconds</string>
+    <string name="gen_compose_seconds_gate">create refuses that length — a positive number of seconds.</string>
+    <string name="gen_compose_seed">seed</string>
+    <string name="gen_compose_seed_gate">create refuses that seed — a whole number, -1 or more.</string>
+    <string name="gen_compose_seed_hint">-1 draws a fresh seed each run.</string>
+    <string name="gen_compose_enhance">enhance</string>
+    <string name="gen_compose_enhance_none">No %2$s prompt is set for %1$s, so it renders as typed.</string>
+    <string name="gen_compose_variant">prompt set</string>
+    <string name="gen_compose_queue">queue</string>
+    <string name="gen_compose_queueing">queueing…</string>
+    <string name="gen_compose_queued">Queued %1$s.</string>
+
+    <string name="gen_verdict_seats">%1$s · %2$d rows — %3$s can draw it.</string>
+    <string name="gen_verdict_only">%1$s · %2$d rows — only %3$s takes that pass.</string>
+    <string name="gen_verdict_over">%1$s · %2$d rows — no slot gives that model that much.</string>
+
     <string name="gen_settings">Gen settings</string>
     <string name="gen_settings_purposes">Purposes</string>
     <string name="gen_purpose_image">image</string>

@@ -1,0 +1,310 @@
+package top.pietrasik.portcullis.feature.panel
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import top.pietrasik.portcullis.core.network.apiJson
+import top.pietrasik.portcullis.feature.panel.models.GenJobBody
+import top.pietrasik.portcullis.feature.panel.models.GenModelInfo
+import top.pietrasik.portcullis.feature.panel.models.GenOverview
+import top.pietrasik.portcullis.feature.panel.models.GenPrompt
+import top.pietrasik.portcullis.feature.panel.models.GenRowModel
+import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * What the composer would queue, against the overview the route answers with.
+ *
+ * The pricing is the part worth pinning: it is the routing check create runs, so a frame the phone
+ * has already worked out is unwinnable should not cost a slot start to learn that.
+ */
+class GenComposeTest {
+
+    private val view: GenOverview = fixture("gen.json").let { apiJson.decodeFromString(GenOverview.serializer(), it) }
+
+    // ─────────────────────────── the model ───────────────────────────
+
+    @Test
+    fun `an untouched form queues the operator's image purpose`() {
+        assertEquals("NoctQ-V4", resolveModel(view, ""))
+        assertEquals("Krea2", resolveModel(view, "Krea2"))
+    }
+
+    // The edit purpose asks for pictures this composer never sends, so it is not a fallback here.
+    @Test
+    fun `a pick no slot hosts falls back rather than naming a model the fleet dropped`() {
+        assertEquals("NoctQ-V4", resolveModel(view, "Krea-Old"))
+        // Nothing configured, so the first image model; nothing hosted, so nothing to queue on.
+        assertEquals("Krea2", resolveModel(view.copy(purposes = emptyMap()), ""))
+        val videoOnly = view.copy(
+            models = view.models.filterValues { it.kind == GenModelInfo.Kind.video },
+            purposes = emptyMap(),
+        )
+        assertEquals("Minimax-H3-T2V", resolveModel(videoOnly, ""))
+        assertNull(resolveModel(view.copy(models = emptyMap(), purposes = emptyMap()), ""))
+    }
+
+    // ─────────────────────────── the body ───────────────────────────
+
+    @Test
+    fun `a blank prompt queues nothing`() {
+        assertNull(bodyFor(view, Draft()))
+        assertNull(bodyFor(view, Draft(prompt = "   ")))
+    }
+
+    // Everything the form leaves out is left off the body: no pictures, no mask, no conditioning
+    // mode, and no negative for a model the settings do not offer one to.
+    @Test
+    fun `an untouched form sends the opening frame and nothing else`() {
+        assertEquals(
+            """{"model":"NoctQ-V4","prompt":"a red fox in fresh snow","params":{"size":"1024x1024","seed":-1}}""",
+            wire(bodyFor(view, Draft(prompt = "a red fox in fresh snow"))),
+        )
+    }
+
+    @Test
+    fun `the negative rides only where the model is offered one`() {
+        val offered = Draft(model = "Krea2", prompt = "p", negative = " blurry ")
+
+        assertEquals("blurry", bodyFor(view, offered)?.negativePrompt)
+        assertNull(bodyFor(view, offered.copy(negative = "  "))?.negativePrompt)
+        // The fixture hides the negative for this one, so what was typed does not go out.
+        assertNull(bodyFor(view, Draft(model = "NoctQ-V4", prompt = "p", negative = "blurry"))?.negativePrompt)
+
+        val guides = view.copy(negative = view.negative + ("Minimax-H3-T2V" to true))
+        assertEquals("blurry", bodyFor(guides, Draft(model = "Minimax-H3-T2V", prompt = "p", negative = "blurry"))
+            ?.negativePrompt)
+    }
+
+    @Test
+    fun `a video job carries its length and an image job does not`() {
+        val video = bodyFor(
+            view,
+            Draft(model = "Minimax-H3-T2V", prompt = "a fox trotting", seconds = "7.5", size = "960x960"),
+        )
+
+        assertEquals(JsonPrimitive(7.5), video?.params?.get("seconds"))
+        assertEquals(
+            """{"model":"Minimax-H3-T2V","prompt":"a fox trotting","params":{"size":"960x960","seed":-1,"seconds":7.5}}""",
+            wire(video),
+        )
+        assertNull(bodyFor(view, Draft(prompt = "p"))?.params?.get("seconds"))
+    }
+
+    // The enhance step's lookup is strict, so asking for a rewrite nothing is configured for is a
+    // refusal: the body mirrors the toggle rather than claiming one.
+    @Test
+    fun `the rewrite is claimed only where a prompt is set`() {
+        assertNull(bodyFor(view, Draft(prompt = "p"))?.enhance)
+        assertTrue(bodyFor(view, Draft(prompt = "p", enhance = true))?.enhance == true)
+        assertFalse(bodyFor(view, Draft(model = "Krea2", prompt = "p", enhance = true))?.enhance ?: true)
+    }
+
+    // A target the engine cannot reach refuses the rewrite at create — even when the settings'
+    // default is what would claim it — so the body answers with a flat no rather than the refusal.
+    @Test
+    fun `a broken rewrite target forces the rewrite off`() {
+        val broken = view.copy(
+            enhanceTarget = view.enhanceTarget.copy(ok = false, reason = "gpu-writer hosts no llm model 'Writer'"),
+        )
+
+        assertTrue(bodyFor(broken, Draft(prompt = "p"))?.enhance == false)
+        assertTrue(bodyFor(broken, Draft(prompt = "p", enhance = true))?.enhance == false)
+        // With the target healthy the untouched form still leaves the rewrite to the settings.
+        assertNull(bodyFor(view, Draft(prompt = "p"))?.enhance)
+        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p")))
+        assertFalse(enhanceOn(broken, "NoctQ-V4", Draft(prompt = "p")))
+        assertFalse(enhanceOn(view, "Krea2", Draft(prompt = "p")))
+        assertFalse(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = false)))
+        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = true)))
+    }
+
+    @Test
+    fun `the settings' own set is not named on the wire`() {
+        assertNull(bodyFor(view, Draft(prompt = "p", enhance = true))?.enhanceVariant)
+
+        val sets = view.copy(
+            enhance = view.enhance.copy(
+                prompts = view.enhance.prompts + ("Moss" to mapOf(
+                    "default" to mapOf("image" to GenPrompt("plain", false)),
+                    "cold" to mapOf("image" to GenPrompt("sharper and colder", false)),
+                )),
+            ),
+        )
+        val picked = Draft(model = "Moss", prompt = "p", enhance = true, variant = "cold")
+
+        assertEquals("cold", bodyFor(sets, picked)?.enhanceVariant)
+        // Default sorts first, and an unknown pick falls to it rather than to nothing.
+        assertEquals(listOf("default", "cold"), variants(sets, "Moss", "image"))
+        assertEquals("default", effectiveVariant(variants(sets, "Moss", "image"), "gone"))
+    }
+
+    // A video job's prompts are looked up under the mode its conditioning would have named.
+    @Test
+    fun `the prompt set is looked up under the job's own mode`() {
+        assertEquals("image", promptMode(GenModelInfo.Kind.image))
+        assertEquals("video", promptMode(GenModelInfo.Kind.video))
+        assertTrue(promptSet(view, "NoctQ-V4", "image", ""))
+        assertFalse(promptSet(view, "NoctQ-V4", "video", ""))
+    }
+
+    // ─────────────────────────── the frames ───────────────────────────
+
+    // A size carried over from the other class keeps its shape where this ladder has one.
+    @Test
+    fun `a frame the class does not offer falls to the same shape, then to landscape`() {
+        assertEquals("1024x1024", refit("1024x1024", GenModelInfo.Kind.image))
+        // 1152x1536 is 3:4, and the video ladder spells that 864x1152.
+        assertEquals("864x1152", refit("1152x1536", GenModelInfo.Kind.video))
+        // The video ladder has no 3:2, so an image frame of that shape falls to landscape.
+        assertEquals("1344x768", refit("1536x1024", GenModelInfo.Kind.video))
+        // A video's square is the image ladder's square, spelled in its own pixels.
+        assertEquals("1024x1024", refit("960x960", GenModelInfo.Kind.image))
+        assertEquals(6, frames(GenModelInfo.Kind.image).size)
+        assertEquals(5, frames(GenModelInfo.Kind.video).size)
+    }
+
+    // ÷2 and ×2 keep the aspect and land on the grid the models truncate to, so what comes back is
+    // still a size they can draw rather than merely a smaller number.
+    @Test
+    fun `the satellites scale both sides onto the grid`() {
+        assertEquals("672x384", scale("1344x768", 0.5))
+        assertEquals("2688x1536", scale("1344x768", 2.0))
+        // A side off the grid is snapped rather than carried: 1000 is not on it.
+        assertEquals("992x576", scale("1000x576", 1.0))
+        // The store reads a star and stray spacing the same as an x, and prices either.
+        assertEquals("672x384", scale(" 1344 * 768 ", 0.5))
+    }
+
+    @Test
+    fun `a satellite that would leave the gate is dead rather than wrong`() {
+        // Not a WxH yet.
+        assertNull(scale("", 2.0))
+        assertNull(scale("fit", 2.0))
+        assertNull(scale("1344", 2.0))
+        // Under one grid step already, so halving either side floors it to nothing.
+        assertNull(scale("16x16", 0.5))
+        assertNull(scale("32x16", 0.5))
+        // Past four digits, which is the store's own side limit.
+        assertNull(scale("9984x768", 2.0))
+        // The floor of the gate is one grid step, and halving down to it still stands.
+        assertEquals("32x32", scale("64x64", 0.5))
+    }
+
+    // The gate is the whole of create's shape check — two to four digits a side — and a size outside
+    // it is refused before the routing check is ever reached.
+    @Test
+    fun `the gate is two to four digits a side`() {
+        assertTrue(typed("1344x768"))
+        assertTrue(typed("32x32"))
+        assertFalse(typed("8x768"))
+        assertFalse(typed("13440x768"))
+        assertFalse(typed("1344 * 768"))
+        assertFalse(typed(""))
+    }
+
+    // A size the gate refuses goes out as typed and comes back as the server's own refusal, which
+    // names what it wanted better than anything the phone could say.
+    @Test
+    fun `a size outside the gate still rides, and the phone says why`() {
+        val body = bodyFor(view, Draft(prompt = "p", size = "13440x768"))
+
+        assertEquals(JsonPrimitive("13440x768"), body?.params?.get("size"))
+        // Pricing still reads it, so the rows are right even where the door is not — latent rows
+        // plus the prompt's.
+        assertEquals(
+            13440 / 16 * (768 / 16) + 256,
+            requireNotNull(verdict(view, "NoctQ-V4", "13440x768")).rows,
+        )
+    }
+
+    @Test
+    fun `a blank size leaves the model to draw its own`() {
+        assertNull(bodyFor(view, Draft(prompt = "p", size = "  "))?.params?.get("size"))
+    }
+
+    @Test
+    fun `a frame is priced in rows on the server's own row model`() {
+        assertEquals(4032, latentRows(GenRowModel(16, 4600, 256), "1344x768"))
+        assertNull(latentRows(GenRowModel(16, 4600, 256), "fit"))
+        assertNull(latentRows(GenRowModel(0, 4600, 256), "1344x768"))
+    }
+
+    @Test
+    fun `a frame the fleet can draw names the seats that would take it`() {
+        // Krea2's cheapest seat bounds 8192 rows, past every frame the ladder offers, so a ladder
+        // frame is ordinary here rather than a concession to the long-pass slot.
+        val drawn = requireNotNull(verdict(view, "Krea2", "1344x768"))
+
+        assertEquals(4288, drawn.rows)
+        assertFalse(drawn.over)
+        assertFalse(drawn.only)
+        // Cheapest pass first, and the slot that lists Krea2 without a bound is the dearest seat,
+        // not the free one.
+        assertEquals(listOf("Gen TP1-A", "Gen TP1-B", "Gen TP2"), drawn.seats)
+    }
+
+    // The numbers ride the size's rule: what parses goes out as a number, and what does not goes
+    // out as typed for the door's own refusal to name.
+    @Test
+    fun `a seed and a length ride as typed when the door will not take them`() {
+        assertEquals(JsonPrimitive(42L), bodyFor(view, Draft(prompt = "p", seed = "42"))?.params?.get("seed"))
+        assertEquals(JsonPrimitive("abc"), bodyFor(view, Draft(prompt = "p", seed = "abc"))?.params?.get("seed"))
+        assertEquals(JsonPrimitive("1.5"), bodyFor(view, Draft(prompt = "p", seed = "1.5"))?.params?.get("seed"))
+        assertNull(bodyFor(view, Draft(prompt = "p", seed = "  "))?.params?.get("seed"))
+
+        val clip = Draft(model = "Minimax-H3-T2V", prompt = "p", seconds = "abc")
+        assertEquals(JsonPrimitive("abc"), bodyFor(view, clip)?.params?.get("seconds"))
+        assertNull(bodyFor(view, clip.copy(seconds = ""))?.params?.get("seconds"))
+    }
+
+    @Test
+    fun `the seed and the length are gated the way create gates them`() {
+        assertTrue(seedTyped("-1"))
+        assertTrue(seedTyped("42"))
+        assertFalse(seedTyped("-2"))
+        assertFalse(seedTyped("1.5"))
+        assertFalse(seedTyped("abc"))
+        assertTrue(secondsTyped("7.5"))
+        assertTrue(secondsTyped("0.5"))
+        assertFalse(secondsTyped("0"))
+        assertFalse(secondsTyped("-2"))
+        assertFalse(secondsTyped("abc"))
+    }
+
+    // Past the shortest bound a pass is only for the long-pass slot, which parks what is on the
+    // cheaper cards; past every bound create refuses the job outright.
+    @Test
+    fun `a pass only the long seat takes is marked, and one no seat takes is refused`() {
+        // NoctQ-V4 is bounded at 9500 on the tp1 slots and 30000 on the tp2 slot, so a pass past
+        // the cheap bound belongs to the long seat alone.
+        val long = requireNotNull(verdict(view, "NoctQ-V4", "2048x1536"))
+
+        assertEquals(12544, long.rows)
+        assertFalse(long.over)
+        assertTrue(long.only)
+        assertEquals(listOf("Gen TP2"), long.seats)
+
+        val tight = view.copy(
+            slots = view.slots.filter { it.name != "gentp2" }
+                .map { it.copy(models = mapOf("Krea2" to GenSlot.Models.image), mlens = mapOf("Krea2" to 2048)) },
+        )
+        val refused = requireNotNull(verdict(tight, "Krea2", "1536x1152"))
+
+        assertTrue(refused.over)
+        assertTrue(refused.seats.isEmpty())
+    }
+
+    // The store prices a pass of an image alone, so a video job is never refused on rows here.
+    @Test
+    fun `a video job is not priced`() {
+        assertNull(verdict(view, "Minimax-H3-T2V", "1344x768"))
+    }
+
+    private fun wire(body: GenJobBody?): String = apiJson.encodeToString(GenJobBody.serializer(), requireNotNull(body))
+
+    private fun fixture(name: String): String =
+        requireNotNull(javaClass.getResourceAsStream("/panel/$name")).readBytes().decodeToString()
+}

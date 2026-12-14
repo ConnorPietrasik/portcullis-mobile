@@ -108,12 +108,12 @@
   ],
   "counts": {"all": 42, "active": 1, "image": 34, "video": 6, "edit": 2, "failed": 1},
   "models": {
-    "Krea2": {"kind": "image", "slots": ["gentp1a", "gentp1b"], "edits": false, "mlen": 8192, "mlen_min": 4096, "max_px": 4194304},
-    "NoctQ-V4": {"kind": "image", "slots": ["gentp1a", "gentp1b", "gentp2"], "edits": true, "mlen": 9500, "mlen_min": 4096, "max_px": 4300800},
-    "Moss": {"kind": "image", "slots": ["gentp1a"], "edits": null, "mlen": 20480, "mlen_min": 4096, "max_px": 4194304},
-    "Minimax-H3-T2V": {"kind": "video", "slots": ["gentp2"], "edits": null, "mlen": 8000, "mlen_min": 4096, "max_px": 0}
+    "Krea2": {"kind": "image", "slots": ["gentp1a", "gentp1b"], "edits": false, "mlen": 8192, "mlen_min": 8192, "max_px": 4194304},
+    "NoctQ-V4": {"kind": "image", "slots": ["gentp1a", "gentp1b", "gentp2"], "edits": true, "mlen": 30000, "mlen_min": 9500, "max_px": 4300800},
+    "Moss": {"kind": "image", "slots": ["gentp1a"], "edits": null, "mlen": 20480, "mlen_min": 20480, "max_px": 4194304},
+    "Minimax-H3-T2V": {"kind": "video", "slots": ["gentp2"], "edits": null, "mlen": 8000, "mlen_min": 8000, "max_px": 0}
   },
-  "row_model": {"row_px": 256, "ref_rows": 4600, "prompt_rows": 512},
+  "row_model": {"row_px": 16, "ref_rows": 4600, "prompt_rows": 256},
   "purposes": {"image": "NoctQ-V4", "edit": "NoctQ-V4", "video": "Minimax-H3-T2V"},
   "enhance": {
     "enabled": true,

@@ -60,7 +60,7 @@ fun GenSettingsScreen(api: PanelApi, listed: QueueLimit, onSessionGone: () -> Un
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        val overview = polled(api) { gen(PanelApi.SETTINGS_MS) }
+        val overview = polled(api) { gen(PanelApi.FLEET_MS) }
         RefusalEffect(overview.value.failure, onSessionGone)
 
         // The edits outlive the sections that raise them, and die with the page: what they hold is
@@ -289,7 +289,7 @@ private fun Heading(@StringRes title: Int) {
 
 /** A setting's name and its value, the value being the way in. */
 @Composable
-private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
+internal fun ValueRow(label: String, value: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -306,9 +306,9 @@ private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
  * No buttons: picking is the answer, and the outside of the dialog and back are the way out.
  */
 @Composable
-private fun Choices(
+internal fun Choices(
     title: String,
-    label: String,
+    label: String? = null,
     chosen: String?,
     options: List<Pair<String, String>>,
     onPick: (String) -> Unit,
@@ -319,7 +319,7 @@ private fun Choices(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Footnote(label)
+                label?.let { Footnote(it) }
                 options.forEach { (shown, value) -> Option(shown, value == chosen) { onPick(value) } }
             }
         },

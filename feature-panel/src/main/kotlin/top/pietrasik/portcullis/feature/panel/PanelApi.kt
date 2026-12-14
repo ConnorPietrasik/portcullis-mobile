@@ -19,6 +19,8 @@ import top.pietrasik.portcullis.feature.panel.models.Actions
 import top.pietrasik.portcullis.feature.panel.models.ContainerAction
 import top.pietrasik.portcullis.feature.panel.models.Containers
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
+import top.pietrasik.portcullis.feature.panel.models.GenJob
+import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
 import top.pietrasik.portcullis.feature.panel.models.GenSettingsSaved
@@ -189,6 +191,13 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         post("gpus/unreserve", apiJson.encodeToString(GpuUnreserveBody(card)), GpuPool.serializer())
 
     /**
+     * Queues a job, and answers with the record as the server has just made it — which is how the
+     * composer names what it queued. The queue picks the job up on its own tick.
+     */
+    suspend fun createGenJob(body: GenJobBody): Poll<GenJob> =
+        post("gen/jobs", apiJson.encodeToString(GenJobBody.serializer(), body), GenJob.serializer())
+
+    /**
      * The gen settings, changed.
      *
      * A PATCH merges the body into the stored document at every depth, where a null deletes a key,
@@ -250,10 +259,10 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         const val JOB_PAGE = 50
 
         /**
-         * A settings screen reads the fleet to offer its pickers, which is not the queue's five
-         * seconds — the fleet moves when the stack is deployed.
+         * A screen that reads the fleet to offer its pickers — settings, the composer — is not on the
+         * queue's five seconds: the fleet moves when the stack is deployed.
          */
-        const val SETTINGS_MS = 60_000L
+        const val FLEET_MS = 60_000L
 
         /** Past panel-api's clamp of 660 seconds on an action's subprocess. */
         const val ACTION_TIMEOUT_SEC = 700L
