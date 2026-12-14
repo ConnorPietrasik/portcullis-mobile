@@ -18,4 +18,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Gen : NavKey
 
+/** Reached from the gen screen's gear, so it is an entry of its own rather than a popup over [Gen]. */
+@Serializable data object GenSettings : NavKey
+
 @Serializable data object Servitor : NavKey

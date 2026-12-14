@@ -2,6 +2,7 @@ package top.pietrasik.portcullis.feature.panel
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.encodeToString
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -20,6 +21,7 @@ import top.pietrasik.portcullis.feature.panel.models.Containers
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
+import top.pietrasik.portcullis.feature.panel.models.GenSettingsSaved
 import top.pietrasik.portcullis.feature.panel.models.GpuAssignBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAutostartBody
 import top.pietrasik.portcullis.feature.panel.models.GpuPool
@@ -117,12 +119,17 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     /**
      * The job history, newest first, through [filter] and a recency window.
      *
-     * [since] is an instant in epoch seconds and 0 for no window. It is part of the cache key
-     * beside the filter, so each question keeps its own body and its own etag.
+     * [since] is an instant in epoch seconds and 0 for no window. It is part of the cache key,
+     * so each question keeps its own body and its own etag.
      */
-    fun genJobs(filter: GenFilter, since: Long, intervalMillis: Long = GEN_MS): Flow<Poll<GenPage>> {
+    fun genJobs(
+        filter: GenFilter,
+        since: Long,
+        limit: Int = JOB_PAGE,
+        intervalMillis: Long = GEN_MS,
+    ): Flow<Poll<GenPage>> {
         val window = since.takeIf { it > 0 }?.let { "&since=$it" }.orEmpty()
-        val key = "gen/jobs?limit=$JOB_PAGE&filter=${filter.slug}$window"
+        val key = "gen/jobs?limit=$limit&filter=${filter.slug}$window"
         return poll(intervalMillis, cached<GenPage>(key)) { send(key, GenPage.serializer(), revalidate = true) }
     }
 
@@ -182,6 +189,16 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         post("gpus/unreserve", apiJson.encodeToString(GpuUnreserveBody(card)), GpuPool.serializer())
 
     /**
+     * The gen settings, changed.
+     *
+     * A PATCH merges the body into the stored document at every depth, where a null deletes a key,
+     * and validates the whole merged result before writing any of it — so a patch that would leave
+     * the settings inconsistent applies nothing.
+     */
+    suspend fun patchGenSettings(patch: JsonElement): Poll<GenSettingsSaved> =
+        patch("gen/settings", apiJson.encodeToString(JsonElement.serializer(), patch), GenSettingsSaved.serializer())
+
+    /**
      * [key] is the route as it goes on the wire, query included, and names the [held] entry.
      *
      * [revalidate] sends the etag that entry already holds.
@@ -199,10 +216,17 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     }
 
     /** A POST, encoded as JSON when the route takes a body and left empty when it does not. */
-    private suspend fun <T> post(path: String, json: String?, decode: KSerializer<T>): Poll<T> {
+    private suspend fun <T> post(path: String, json: String?, decode: KSerializer<T>): Poll<T> =
+        write("POST", path, json, decode)
+
+    /** A PATCH of a document the server merges rather than replaces. */
+    private suspend fun <T> patch(path: String, json: String, decode: KSerializer<T>): Poll<T> =
+        write("PATCH", path, json, decode)
+
+    private suspend fun <T> write(method: String, path: String, json: String?, decode: KSerializer<T>): Poll<T> {
         val url = requireNotNull(base.resolve(path)) { "panel base must be absolute: $base" }
         val body = json?.toRequestBody(JSON) ?: RequestBody.EMPTY
-        return once { writes.send(Request.Builder().url(url).post(body).build(), decode) }
+        return once { writes.send(Request.Builder().url(url).method(method, body).build(), decode) }
     }
 
     companion object {
@@ -224,6 +248,12 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
 
         /** The job window: the route's own default. A phone scrolls, so it takes more than a screenful. */
         const val JOB_PAGE = 50
+
+        /**
+         * A settings screen reads the fleet to offer its pickers, which is not the queue's five
+         * seconds — the fleet moves when the stack is deployed.
+         */
+        const val SETTINGS_MS = 60_000L
 
         /** Past panel-api's clamp of 660 seconds on an action's subprocess. */
         const val ACTION_TIMEOUT_SEC = 700L

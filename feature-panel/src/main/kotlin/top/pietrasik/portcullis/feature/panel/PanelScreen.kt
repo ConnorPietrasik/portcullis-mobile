@@ -1,10 +1,18 @@
 package top.pietrasik.portcullis.feature.panel
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,7 +28,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.ErrorState
@@ -534,6 +545,41 @@ internal fun Header(title: String, open: Boolean) {
 }
 
 /**
+ * A yes/no box at the scale of the footnote beside it, with its label.
+ *
+ * Material's checkbox is an 18dp box in a 40dp target and dwarfs a row of words. [toggleable] keeps
+ * the hit area and the checkbox semantics that widget would have had.
+ */
+@Composable
+internal fun Tick(on: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .toggleable(value = on, onValueChange = { onClick() }, role = Role.Checkbox, enabled = enabled)
+            // No horizontal padding: the tick leads the row and so lines up with the name and the
+            // footnote under it. The label and the vertical padding are the whole target.
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // The box carries the state and the word stays one colour: a tick to read, not a second
+        // thing on the row that could be taken for the state of something else.
+        Box(
+            Modifier
+                .size(TickSize)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (on) accent else Color.Transparent)
+                .border(
+                    width = 1.dp,
+                    color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    RoundedCornerShape(2.dp),
+                ),
+        )
+        Footnote(label)
+    }
+}
+
+/**
  * A titled block carved out of the wall, folded to that title while it is shut. Loading, refused and
  * stale are handled here, once; what is left for the caller is the reading.
  */
@@ -594,6 +640,7 @@ private fun statusTone(state: UpdateState): Tone? {
 
 private const val CPU_TEMP_FLOOR = 20.0
 private const val DisabledAlpha = 0.38f
+private val TickSize = 11.dp
 internal const val OPEN_MARK = "\u25BE"
 internal const val SHUT_MARK = "\u25B8"
 private val LOAD_SPANS = listOf("1m", "5m", "15m")

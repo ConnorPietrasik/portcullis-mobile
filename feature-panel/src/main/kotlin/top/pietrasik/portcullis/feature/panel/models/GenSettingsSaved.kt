@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * PUT /api/gen/settings — what was validated and stored.
+ * PUT /api/gen/settings (the whole document) and PATCH (only the keys sent) — what was validated and stored.
  *
  * @param settings
  */

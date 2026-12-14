@@ -21,6 +21,7 @@ import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PanelApi
+import top.pietrasik.portcullis.feature.panel.QueueLimit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,6 +67,10 @@ object AppModule {
     @Provides
     @Singleton
     fun folds(@ApplicationContext context: Context): Folds = Folds(context)
+
+    @Provides
+    @Singleton
+    fun queueLimit(@ApplicationContext context: Context): QueueLimit = QueueLimit(context)
 
     @Provides
     @Singleton

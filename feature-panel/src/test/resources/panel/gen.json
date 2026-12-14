@@ -115,7 +115,14 @@
   },
   "row_model": {"row_px": 256, "ref_rows": 4600, "prompt_rows": 512},
   "purposes": {"image": "NoctQ-V4", "edit": "NoctQ-V4", "video": "Minimax-H3-T2V"},
-  "enhance": {"enabled": true, "prompts": {}, "instance": "gpu-writer", "model": "Writer"},
+  "enhance": {
+    "enabled": true,
+    "prompts": {
+      "NoctQ-V4": {"default": {"image": {"text": "a red fox in fresh snow, morning light, sharp and cold", "json": false}}}
+    },
+    "instance": "gpu-writer",
+    "model": "Writer"
+  },
   "negative": {"NoctQ-V4": false},
   "gc_days": 14
 }

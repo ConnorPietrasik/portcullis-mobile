@@ -116,4 +116,32 @@
     <string name="gen_label_all">the whole history</string>
     <string name="gen_ago">%1$s ago</string>
     <string name="gen_capped">Only the newest are shown.</string>
+
+    <string name="gen_settings">Gen settings</string>
+    <string name="gen_settings_purposes">Purposes</string>
+    <string name="gen_purpose_image">image</string>
+    <string name="gen_purpose_video">video</string>
+    <string name="gen_purpose_edit">edit</string>
+    <string name="gen_settings_model">model</string>
+    <string name="gen_settings_none">none</string>
+
+    <string name="gen_settings_negative">Negative prompt</string>
+    <string name="gen_settings_no_models">No gen model is hosted by a slot.</string>
+
+    <string name="gen_settings_enhance">Enhance</string>
+    <string name="gen_settings_enhance_default">enhance by default</string>
+    <string name="gen_settings_enhance_target">enhance on</string>
+    <string name="gen_settings_instance">instance</string>
+    <string name="gen_settings_target_stranded">The enhance target no longer answers — pick a new one before saving.</string>
+
+    <string name="gen_settings_queue">Queue</string>
+    <string name="gen_settings_listed">list at once</string>
+
+    <string name="gen_settings_save">save</string>
+    <string name="gen_settings_saving">saving…</string>
+    <string name="gen_settings_saved">Saved.</string>
+    <plurals name="gen_settings_dropped">
+        <item quantity="one">No slot answers for %1$s, so saving drops it.</item>
+        <item quantity="other">No slot answers for %1$s, so saving drops them.</item>
+    </plurals>
 </resources>

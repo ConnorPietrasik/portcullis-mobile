@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
@@ -30,11 +34,26 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
  * this is the one part of panel-api where the phone queues work instead of looking at it.
  */
 @Composable
-fun GenScreen(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
+fun GenScreen(
+    api: PanelApi,
+    folds: Folds,
+    listed: QueueLimit,
+    onOpenSettings: () -> Unit,
+    onSessionGone: () -> Unit,
+) {
     ScaffoldScreen(
         title = stringResource(R.string.gen_title),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
+        actions = {
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    painterResource(R.drawable.ic_gear),
+                    contentDescription = stringResource(R.string.gen_settings),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
     ) {
         var slotsOpen by rememberFold(folds, "gen.slots", true)
         var queueOpen by rememberFold(folds, "gen.queue", true)
@@ -46,7 +65,7 @@ fun GenScreen(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
         RefusalEffect(overview.value.failure, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
-        QueueSection(api, overview.value.body, queueOpen, onSessionGone) { queueOpen = !queueOpen }
+        QueueSection(api, overview.value.body, listed.limit.value, queueOpen, onSessionGone) { queueOpen = !queueOpen }
     }
 }
 

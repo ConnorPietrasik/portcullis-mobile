@@ -38,8 +38,10 @@ import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.feature.panel.GenScreen
+import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
+import top.pietrasik.portcullis.feature.panel.QueueLimit
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import javax.inject.Inject
 
@@ -63,6 +65,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var folds: Folds
+
+    @Inject
+    lateinit var queueLimit: QueueLimit
 
     @Inject
     lateinit var signOut: SignOut
@@ -109,7 +114,7 @@ class MainActivity : ComponentActivity() {
                 // What the session state allows: a locked vault offers the prompt, an empty one
                 // offers the portal, and an open one gets the app.
                 when (session) {
-                    is StoredSession.Ready -> SignedIn(lan, panel, folds, signOut, onSessionRead)
+                    is StoredSession.Ready -> SignedIn(lan, panel, folds, queueLimit, signOut, onSessionRead)
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -157,6 +162,7 @@ private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
     folds: Folds,
+    queueLimit: QueueLimit,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -199,7 +205,22 @@ private fun SignedIn(
                 if (folds.ready.value) PanelScreen(api = panel, folds = folds, onSessionGone = onSessionGone)
             }
             entry<Gen> {
-                if (folds.ready.value) GenScreen(api = panel, folds = folds, onSessionGone = onSessionGone)
+                // The queue asks for the page the phone chose, so it waits on that store too rather
+                // than asking on the default first.
+                if (folds.ready.value && queueLimit.ready.value) {
+                    GenScreen(
+                        api = panel,
+                        folds = folds,
+                        listed = queueLimit,
+                        onOpenSettings = { backStack.add(GenSettings) },
+                        onSessionGone = onSessionGone,
+                    )
+                }
+            }
+            entry<GenSettings> {
+                if (queueLimit.ready.value) {
+                    GenSettingsScreen(api = panel, listed = queueLimit, onSessionGone = onSessionGone)
+                }
             }
             entry<Servitor> { ServitorScreen() }
         },

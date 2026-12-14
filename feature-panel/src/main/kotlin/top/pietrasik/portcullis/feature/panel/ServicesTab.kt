@@ -1,17 +1,11 @@
 package top.pietrasik.portcullis.feature.panel
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,11 +20,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
@@ -318,7 +309,7 @@ private fun InstanceRow(api: PanelApi, pool: GpuPool, instance: GpuInstance, con
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Boot(instance.autostart, enabled = !controls.busy) {
+                    Tick(instance.autostart, stringResource(R.string.panel_boot), enabled = !controls.busy) {
                         controls.ledger(Where.Instances) { api.gpuAutostart(instance.name, !instance.autostart) }
                     }
                     Text(
@@ -609,41 +600,6 @@ private fun ServiceRow(api: PanelApi, service: StackService, controls: Controls)
     }
 }
 
-/**
- * The boot tick: an on/off box at the scale of the footnote beside it.
- *
- * Material's checkbox is an 18dp box in a 40dp target and dwarfs a row of words. [toggleable] keeps
- * the hit area and the checkbox semantics that widget would have had.
- */
-@Composable
-private fun Boot(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Row(
-        modifier = Modifier
-            .toggleable(value = on, onValueChange = { onClick() }, role = Role.Checkbox, enabled = enabled)
-            // No horizontal padding: the tick leads the row and so lines up with the name and the
-            // footnote under it. The label and the vertical padding are the whole target.
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // The box carries the state and the word stays one colour: a tick to read, not a second
-        // thing on the row that could be taken for the state of something else.
-        Box(
-            Modifier
-                .size(TickSize)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (on) accent else Color.Transparent)
-                .border(
-                    width = 1.dp,
-                    color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    RoundedCornerShape(2.dp),
-                ),
-        )
-        Footnote(stringResource(R.string.panel_boot))
-    }
-}
-
 /** A category inside a section, folded: a long one shuts without shutting the rest. */
 @Composable
 private fun CategoryFold(folds: Folds, group: Category<Container>, content: @Composable () -> Unit) {
@@ -708,4 +664,3 @@ private val Container.up: Boolean
     get() = state.equals("running", ignoreCase = true)
 
 private const val CardsPerRow = 4
-private val TickSize = 11.dp

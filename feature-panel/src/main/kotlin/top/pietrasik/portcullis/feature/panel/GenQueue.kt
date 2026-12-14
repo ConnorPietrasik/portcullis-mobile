@@ -30,6 +30,7 @@ import java.math.BigDecimal
 internal fun QueueSection(
     api: PanelApi,
     overview: GenOverview?,
+    limit: Int,
     open: Boolean,
     onSessionGone: () -> Unit,
     onToggle: () -> Unit,
@@ -38,7 +39,7 @@ internal fun QueueSection(
     var reach by rememberSaveable { mutableStateOf(Reach.Day) }
     val since = remember(reach) { reach.cutoff() }
 
-    val page = polled(api, open, filter to since) { genJobs(filter, since) }
+    val page = polled(api, open, filter to since to limit) { genJobs(filter, since, limit) }
     RefusalEffect(page.value.failure, onSessionGone)
 
     Slab(onClick = onToggle) {

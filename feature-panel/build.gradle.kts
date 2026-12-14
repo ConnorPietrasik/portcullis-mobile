@@ -37,6 +37,8 @@ dependencies {
     // The generated models are @Serializable and carry JsonElement in their
     // public API, so consumers need the library on their compile classpath.
     api(libs.kotlinx.serialization.json)
+    // QueueLimit keeps the phone's own choice of queue page on disk.
+    implementation(libs.androidx.datastore.preferences)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)

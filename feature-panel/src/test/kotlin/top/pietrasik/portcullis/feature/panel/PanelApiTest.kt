@@ -19,6 +19,9 @@ import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import java.math.BigDecimal
 
 /** The panel's endpoints against the payloads it actually answers with. */
@@ -364,6 +367,54 @@ class PanelApiTest {
         serve("gpus")
 
         posts("/api/gpus/unreserve", """{"card":3}""") { api.gpuUnreserve(3) }
+    }
+
+    // A field the body leaves out is untouched, so this is also the proof that a patch carries only
+    // the keys it means to change.
+    @Test
+    fun `the settings PATCH goes to its own route with only what changed`() = runTest {
+        answer(
+            """{"settings":{"purposes":{"image":"NoctQ-V4"},"enhance":{"enabled":true,"prompts":{},"instance":"gpu-writer","model":"Writer"},"negative":{},"gc_days":14}}""",
+        )
+
+        val patch = buildJsonObject { put("purposes", buildJsonObject { put("image", JsonPrimitive("NoctQ-V4")) }) }
+        val saved = api.patchGenSettings(patch)
+
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/gen/settings", request.target)
+        assertEquals("""{"purposes":{"image":"NoctQ-V4"}}""", request.body?.utf8())
+        assertEquals(14, saved.body?.settings?.gcDays)
+    }
+
+    // A null in the body is the merge's way of deleting a key.
+    @Test
+    fun `a patch deletes a key with a null`() = runTest {
+        answer("""{"settings":{"purposes":{},"enhance":{"enabled":true,"prompts":{},"instance":"gpu-writer","model":"Writer"},"negative":{},"gc_days":14}}""")
+
+        api.patchGenSettings(buildJsonObject { put("purposes", buildJsonObject { put("video", JsonNull) }) })
+
+        assertEquals("""{"purposes":{"video":null}}""", server.takeRequest().body?.utf8())
+    }
+
+    @Test
+    fun `settings the route refuses come back as a 400 with its words`() = runTest {
+        answer("""{"detail":"purposes.edit: 'Krea2' refuses /v1/images/edits"}""", code = 400)
+
+        val answer = api.patchGenSettings(buildJsonObject { put("purposes", JsonPrimitive("nope")) })
+
+        assertNull(answer.body)
+        assertEquals(PollFailure.Refused(400, "purposes.edit: 'Krea2' refuses /v1/images/edits"), answer.failure)
+    }
+
+    // The page is the phone's own choice, so it goes out on the wire and keys its own entry.
+    @Test
+    fun `the queue asks for the page the phone chose`() = runTest {
+        serve("gen-jobs")
+
+        api.genJobs(GenFilter.All, 0, limit = 100).first()
+
+        assertEquals("/api/gen/jobs?limit=100&filter=all", server.takeRequest().target)
     }
 
     @Test
