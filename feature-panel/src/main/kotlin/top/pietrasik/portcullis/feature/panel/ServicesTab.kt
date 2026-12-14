@@ -34,7 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.ActionResult
 import top.pietrasik.portcullis.feature.panel.models.Actions
 import top.pietrasik.portcullis.feature.panel.models.Container
@@ -56,11 +58,11 @@ import kotlinx.coroutines.launch
  * read once here and stopped when every section reading it is folded shut.
  */
 @Composable
-internal fun ServicesTab(api: PanelApi, controls: Controls, onSessionGone: () -> Unit) {
-    var gpusOpen by rememberSaveable { mutableStateOf(true) }
-    var instancesOpen by rememberSaveable { mutableStateOf(true) }
-    var containersOpen by rememberSaveable { mutableStateOf(true) }
-    var definedOpen by rememberSaveable { mutableStateOf(true) }
+internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, onSessionGone: () -> Unit) {
+    var gpusOpen by rememberFold(folds, "panel.gpus", true)
+    var instancesOpen by rememberFold(folds, "panel.instances", true)
+    var containersOpen by rememberFold(folds, "panel.containers", true)
+    var definedOpen by rememberFold(folds, "panel.defined", true)
 
     val pool = polled(api, gpusOpen || instancesOpen) { gpus() }
     RefusalEffect(pool.value.failure, onSessionGone)
@@ -84,7 +86,7 @@ internal fun ServicesTab(api: PanelApi, controls: Controls, onSessionGone: () ->
 
     GpusSection(api, pool, controls, onSessionGone, gpusOpen) { gpusOpen = !gpusOpen }
     InstancesSection(api, pool, controls, instancesOpen) { instancesOpen = !instancesOpen }
-    ContainersSection(api, containers, controls, containersOpen) { containersOpen = !containersOpen }
+    ContainersSection(api, containers, controls, folds, containersOpen) { containersOpen = !containersOpen }
     DefinedSection(api, containers, controls, onSessionGone, definedOpen) { definedOpen = !definedOpen }
 
     controls.asking?.let { ask ->
@@ -487,6 +489,7 @@ private fun ContainersSection(
     api: PanelApi,
     containers: Polling<Containers>,
     controls: Controls,
+    folds: Folds,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -495,12 +498,8 @@ private fun ContainersSection(
             EmptyState(stringResource(R.string.panel_no_containers))
         } else {
             byCategory(list.containers) { it.category }.forEach { group ->
-                // Keyed on the name: the fold is remembered by position, and a category appearing
-                // above another must not hand its fold to that other one.
-                key(group.name) {
-                    CategoryFold(group.name, group.rows.size, group.rows.count(Container::up)) {
-                        group.rows.forEach { ContainerRow(api, it, controls) }
-                    }
+                CategoryFold(folds, group) {
+                    group.rows.forEach { ContainerRow(api, it, controls) }
                 }
             }
         }
@@ -647,8 +646,9 @@ private fun Boot(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
 
 /** A category inside a section, folded: a long one shuts without shutting the rest. */
 @Composable
-private fun CategoryFold(name: String, total: Int, up: Int, content: @Composable () -> Unit) {
-    var open by rememberSaveable { mutableStateOf(true) }
+private fun CategoryFold(folds: Folds, group: Category<Container>, content: @Composable () -> Unit) {
+    var open by rememberFold(folds, "panel.container.${group.name}", true)
+    val up = remember(group.rows) { group.rows.count(Container::up) }
     Column {
         Row(
             modifier = Modifier
@@ -658,11 +658,11 @@ private fun CategoryFold(name: String, total: Int, up: Int, content: @Composable
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                name,
+                group.name,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Footnote("$up / $total ${stringResource(R.string.panel_running)}")
+            Footnote("$up / ${group.rows.size} ${stringResource(R.string.panel_running)}")
             Text(
                 if (open) OPEN_MARK else SHUT_MARK,
                 style = MaterialTheme.typography.bodyMedium,

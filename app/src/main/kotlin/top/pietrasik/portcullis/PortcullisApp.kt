@@ -19,6 +19,7 @@ import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.UnlockAvailability
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,6 +62,10 @@ object AppModule {
     @Provides
     @Singleton
     fun sessionCookies(vault: KeystoreSessionStore): SessionCookieJar = SessionCookieJar(vault)
+
+    @Provides
+    @Singleton
+    fun folds(@ApplicationContext context: Context): Folds = Folds(context)
 
     @Provides
     @Singleton

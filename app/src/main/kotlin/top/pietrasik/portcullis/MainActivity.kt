@@ -34,6 +34,7 @@ import top.pietrasik.portcullis.core.auth.SessionCookieJar
 import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.StoredSession
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.feature.panel.GenScreen
@@ -59,6 +60,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var panel: PanelApi
+
+    @Inject
+    lateinit var folds: Folds
 
     @Inject
     lateinit var signOut: SignOut
@@ -105,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 // What the session state allows: a locked vault offers the prompt, an empty one
                 // offers the portal, and an open one gets the app.
                 when (session) {
-                    is StoredSession.Ready -> SignedIn(lan, panel, signOut, onSessionRead)
+                    is StoredSession.Ready -> SignedIn(lan, panel, folds, signOut, onSessionRead)
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -152,6 +156,7 @@ private fun LockedScreen(onUnlock: () -> Unit) {
 private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
+    folds: Folds,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -188,8 +193,14 @@ private fun SignedIn(
                     },
                 )
             }
-            entry<Panel> { PanelScreen(api = panel, onSessionGone = onSessionGone) }
-            entry<Gen> { GenScreen(api = panel, onSessionGone = onSessionGone) }
+            // Neither screen composes until the fold store has answered, so a stored fold is
+            // never drawn as its default first.
+            entry<Panel> {
+                if (folds.ready.value) PanelScreen(api = panel, folds = folds, onSessionGone = onSessionGone)
+            }
+            entry<Gen> {
+                if (folds.ready.value) GenScreen(api = panel, folds = folds, onSessionGone = onSessionGone)
+            }
             entry<Servitor> { ServitorScreen() }
         },
     )

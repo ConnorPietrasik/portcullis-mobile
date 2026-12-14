@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
@@ -25,13 +26,13 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
  * this is the one part of panel-api where the phone queues work instead of looking at it.
  */
 @Composable
-fun GenScreen(api: PanelApi, onSessionGone: () -> Unit) {
+fun GenScreen(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
     ScaffoldScreen(
         title = stringResource(R.string.gen_title),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        Collapsible(R.string.gen_slots, api, onSessionGone, fetch = { gen() }) { overview ->
+        Collapsible(folds, "gen.slots", R.string.gen_slots, api, onSessionGone, fetch = { gen() }) { overview ->
             Queue(overview.counts)
             if (overview.slots.isEmpty()) {
                 EmptyState(stringResource(R.string.gen_no_slots))

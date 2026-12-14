@@ -72,7 +72,7 @@ The modules:
 :app                shell, nav, DI - the only thing that builds an APK
 :core-network       OkHttp client + custom Dns override, LAN reachability probe
 :core-auth          Authelia login flow, session persistence, biometric unlock
-:core-ui            theme, nav scaffold, offline/error screens
+:core-ui            theme, nav scaffold, offline/error screens, section folds
 :feature-panel      Panel and Gen, generated from panel-api's schema
 :feature-servitor   Servitor, generated from its schema
 ```

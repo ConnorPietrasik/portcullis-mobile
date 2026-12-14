@@ -24,10 +24,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.ErrorState
+import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.LoadingState
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.Disk
 import top.pietrasik.portcullis.feature.panel.models.Metrics
 import top.pietrasik.portcullis.feature.panel.models.Proc
@@ -47,7 +49,7 @@ private enum class PanelTab { Stats, Services }
  * between them, and only the open tab is composed — which is what stops the other one polling.
  */
 @Composable
-fun PanelScreen(api: PanelApi, onSessionGone: () -> Unit) {
+fun PanelScreen(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(PanelTab.Stats) }
     // The controls outlive the tab that raises them, so a mutation still in flight when the tab is
     // left keeps them dark on the next visit, and the answer it comes back with stays readable.
@@ -60,8 +62,8 @@ fun PanelScreen(api: PanelApi, onSessionGone: () -> Unit) {
     ) {
         Tabs(tab) { tab = it }
         when (tab) {
-            PanelTab.Stats -> StatsTab(api, onSessionGone)
-            PanelTab.Services -> ServicesTab(api, controls, onSessionGone)
+            PanelTab.Stats -> StatsTab(api, folds, onSessionGone)
+            PanelTab.Services -> ServicesTab(api, controls, folds, onSessionGone)
         }
     }
 }
@@ -102,21 +104,21 @@ private fun Tabs(tab: PanelTab, onTab: (PanelTab) -> Unit) {
  * readings nobody has asked to see.
  */
 @Composable
-private fun StatsTab(api: PanelApi, onSessionGone: () -> Unit) {
+private fun StatsTab(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
     // The machine's two slabs are held here rather than in themselves because they share the
     // poll, and the poll is only worth running while one of them is open.
-    var machineOpen by rememberSaveable { mutableStateOf(true) }
-    var storageOpen by rememberSaveable { mutableStateOf(true) }
+    var machineOpen by rememberFold(folds, "panel.machine", true)
+    var storageOpen by rememberFold(folds, "panel.storage", true)
 
     val machine = tracedMetrics(api, machineOpen || storageOpen)
     RefusalEffect(machine.value.poll.failure, onSessionGone)
 
     MachineSlab(machine.value, machineOpen) { machineOpen = !machineOpen }
     StorageSlab(machine.value.poll, storageOpen) { storageOpen = !storageOpen }
-    UpdateSection(api, onSessionGone)
-    PreviewSection(api, onSessionGone)
-    FleetSection(api, onSessionGone)
-    ProcessesSection(api, onSessionGone)
+    UpdateSection(api, folds, onSessionGone)
+    PreviewSection(api, folds, onSessionGone)
+    FleetSection(api, folds, onSessionGone)
+    ProcessesSection(api, folds, onSessionGone)
 }
 
 // ─────────────────────────── the machine, from one poll ───────────────────────────
@@ -318,8 +320,8 @@ private fun DiskRow(disk: Disk) {
 // ─────────────────────────── the endpoints with slabs of their own ───────────────────────────
 
 @Composable
-private fun UpdateSection(api: PanelApi, onSessionGone: () -> Unit) {
-    Collapsible(R.string.panel_update, api, onSessionGone, fetch = { update() }) { update ->
+private fun UpdateSection(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
+    Collapsible(folds, "panel.update", R.string.panel_update, api, onSessionGone, fetch = { update() }) { update ->
         update.state?.snapshot?.let {
             Reading(stringResource(R.string.panel_update_last), updateTimestamp(it))
         }
@@ -335,8 +337,8 @@ private fun UpdateSection(api: PanelApi, onSessionGone: () -> Unit) {
 }
 
 @Composable
-private fun PreviewSection(api: PanelApi, onSessionGone: () -> Unit) {
-    Collapsible(R.string.panel_preview, api, onSessionGone, fetch = { updatePreview() }) { preview ->
+private fun PreviewSection(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
+    Collapsible(folds, "panel.preview", R.string.panel_preview, api, onSessionGone, fetch = { updatePreview() }) { preview ->
         Reading(stringResource(R.string.panel_repo_head), preview.cloneHead ?: DASH)
         Reading(
             stringResource(R.string.panel_ahead),
@@ -354,8 +356,8 @@ private fun PreviewSection(api: PanelApi, onSessionGone: () -> Unit) {
 }
 
 @Composable
-private fun FleetSection(api: PanelApi, onSessionGone: () -> Unit) {
-    Collapsible(R.string.panel_fleet, api, onSessionGone, fetch = { llmSettings() }) { settings ->
+private fun FleetSection(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
+    Collapsible(folds, "panel.fleet", R.string.panel_fleet, api, onSessionGone, fetch = { llmSettings() }) { settings ->
         if (settings.fleet.isEmpty()) {
             EmptyState(stringResource(R.string.panel_no_fleet))
         } else {
@@ -366,10 +368,10 @@ private fun FleetSection(api: PanelApi, onSessionGone: () -> Unit) {
 }
 
 @Composable
-private fun ProcessesSection(api: PanelApi, onSessionGone: () -> Unit) {
+private fun ProcessesSection(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
     // Shut to begin with: that endpoint is the largest body on the screen and the only one worth
     // anything to someone watching it.
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberFold(folds, "panel.procs", false)
     var sort by rememberSaveable { mutableStateOf(ProcSort.Cpu) }
 
     val poll = polled(api, open) { procs() }
@@ -471,13 +473,15 @@ internal fun RefusalEffect(failure: PollFailure?, onSessionGone: () -> Unit) {
 /** A slab that polls its own endpoint, and so acts on its own refusal. */
 @Composable
 internal fun <T> Collapsible(
+    folds: Folds,
+    foldKey: String,
     title: Int,
     api: PanelApi,
     onSessionGone: () -> Unit,
     fetch: PanelApi.() -> Flow<Poll<T>>,
     content: @Composable (T) -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf(true) }
+    var open by rememberFold(folds, foldKey, true)
     val poll = polled(api, open, fetch)
     RefusalEffect(poll.value.failure, onSessionGone)
     Section(title, open, { open = !open }, poll.value, content)
