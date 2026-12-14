@@ -48,3 +48,4 @@ Must pass:
 - dev/build.sh test
 - Sweep your changes to make sure no verbose comments / docs slipped by, and that nothing left behind only makes sense to someone who was here
 - Install on the phone and visually verify that everything is good
+- Sweep to make sure files you touched have trailing newlines

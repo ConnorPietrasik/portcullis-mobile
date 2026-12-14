@@ -105,4 +105,15 @@
     <string name="gen_no_slots">No gen slots in the deployed compose.</string>
     <string name="gen_in_flight">in flight</string>
     <string name="gen_failed">failed</string>
+
+    <string name="gen_queue">Queue</string>
+    <string name="gen_no_jobs">Nothing has been queued.</string>
+    <string name="gen_no_match">Nothing matches this filter.</string>
+    <string name="gen_widen">show %1$s</string>
+    <string name="gen_label_day">the last day</string>
+    <string name="gen_label_week">the last week</string>
+    <string name="gen_label_month">the last month</string>
+    <string name="gen_label_all">the whole history</string>
+    <string name="gen_ago">%1$s ago</string>
+    <string name="gen_capped">Only the newest are shown.</string>
 </resources>

@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * One window of the history, newest first — both doors (the machine card is the admin's minus gen_jobs.MACHINE_CARD_DROP, empty today).
+ * One window of the history, newest first — both doors.
  *
  * @param jobs
  * @param next

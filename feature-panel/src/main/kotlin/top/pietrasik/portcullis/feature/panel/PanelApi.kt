@@ -17,7 +17,9 @@ import top.pietrasik.portcullis.feature.panel.models.ActionResult
 import top.pietrasik.portcullis.feature.panel.models.Actions
 import top.pietrasik.portcullis.feature.panel.models.ContainerAction
 import top.pietrasik.portcullis.feature.panel.models.Containers
+import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
+import top.pietrasik.portcullis.feature.panel.models.GenPage
 import top.pietrasik.portcullis.feature.panel.models.GpuAssignBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAutostartBody
 import top.pietrasik.portcullis.feature.panel.models.GpuPool
@@ -37,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The panel's endpoints: what the web pages poll, and the calls that change the server.
  *
  * The requests are hand-written rather than generated because the generated `ApiClient` routes a
- * 304 into its error branch. Only [gen] revalidates; the rest have no etag to hand back.
+ * 304 into its error branch. Only the two gen routes revalidate; the rest have no etag to hand back.
  */
 class PanelApi(private val api: ApiClient, base: HttpUrl) {
 
@@ -54,19 +56,17 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     private val writes = api.withReadTimeout(Duration.ofSeconds(ACTION_TIMEOUT_SEC))
 
     /**
-     * What each polled route last answered with, keyed by its route.
+     * What each request last answered with: the body a 304 leaves standing, and the etag naming it.
      *
      * A poll resumes on whichever dispatcher its collector runs on, so the entries are concurrent
-     * and the etag volatile rather than confined to one thread by luck.
+     * rather than confined to one thread by luck.
      */
-    private val lastBodies = ConcurrentHashMap<String, Any>()
+    private val held = ConcurrentHashMap<String, Held>()
+
+    private class Held(val body: Any, val etag: String?)
 
     @Suppress("UNCHECKED_CAST") // The route is the key the body was stored under.
-    private fun <T> cached(path: String): T? = lastBodies[path] as T?
-
-    /** What the gen overview last answered with an etag for, which is [gen]'s alone. */
-    @Volatile
-    private var lastEtag: String? = null
+    private fun <T> cached(key: String): T? = held[key]?.body as T?
 
     /** GPU, CPU, memory, disks, network and sensors. The fastest poll on the screen. */
     fun metrics(intervalMillis: Long = METRICS_MS): Flow<Poll<Metrics>> =
@@ -108,18 +108,23 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         poll(PROCS_MS, cached<Procs>("procs")) { send("procs", Procs.serializer()) }
 
     /**
-     * The gen overview: the slots, the settings and the in-flight set.
-     *
-     * The one endpoint here that revalidates, and the reason is the metered link — an idle tick
-     * costs headers, so the etag of the body on screen is what the next tick sends and a 304 leaves
-     * that body standing.
+     * The gen overview: the slots, the settings and the in-flight set. Revalidates by etag, so an
+     * idle tick costs headers and a 304 leaves the body on screen standing.
      */
     fun gen(intervalMillis: Long = GEN_MS): Flow<Poll<GenOverview>> =
-        poll(intervalMillis, cached<GenOverview>("gen")) {
-            send("gen", GenOverview.serializer(), lastEtag).also {
-                if (it is ApiResponse.Success) lastEtag = it.etag
-            }
-        }
+        poll(intervalMillis, cached<GenOverview>("gen")) { send("gen", GenOverview.serializer(), revalidate = true) }
+
+    /**
+     * The job history, newest first, through [filter] and a recency window.
+     *
+     * [since] is an instant in epoch seconds and 0 for no window. It is part of the cache key
+     * beside the filter, so each question keeps its own body and its own etag.
+     */
+    fun genJobs(filter: GenFilter, since: Long, intervalMillis: Long = GEN_MS): Flow<Poll<GenPage>> {
+        val window = since.takeIf { it > 0 }?.let { "&since=$it" }.orEmpty()
+        val key = "gen/jobs?limit=$JOB_PAGE&filter=${filter.slug}$window"
+        return poll(intervalMillis, cached<GenPage>(key)) { send(key, GenPage.serializer(), revalidate = true) }
+    }
 
     // ───────────────────────────── the ones that change something ─────────────────────────────
 
@@ -176,12 +181,21 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     suspend fun gpuUnreserve(card: Int): Poll<GpuPool> =
         post("gpus/unreserve", apiJson.encodeToString(GpuUnreserveBody(card)), GpuPool.serializer())
 
-    /** [etag] goes out as `If-None-Match`; only [gen] has one to hand back. */
-    private suspend fun <T : Any> send(path: String, decode: KSerializer<T>, etag: String? = null): ApiResponse<T> {
-        val url = requireNotNull(base.resolve(path)) { "panel base must be absolute: $base" }
+    /**
+     * [key] is the route as it goes on the wire, query included, and names the [held] entry.
+     *
+     * [revalidate] sends the etag that entry already holds.
+     */
+    private suspend fun <T : Any> send(
+        key: String,
+        decode: KSerializer<T>,
+        revalidate: Boolean = false,
+    ): ApiResponse<T> {
+        val url = requireNotNull(base.resolve(key)) { "panel base must be absolute: $base" }
+        val etag = held[key]?.etag?.takeIf { revalidate }
         val request = Request.Builder().url(url).apply { etag?.let { header("If-None-Match", it) } }.build()
         return api.send(request, decode)
-            .also { if (it is ApiResponse.Success) lastBodies[path] = it.body }
+            .also { if (it is ApiResponse.Success) held[key] = Held(it.body, it.etag) }
     }
 
     /** A POST, encoded as JSON when the route takes a body and left empty when it does not. */
@@ -208,8 +222,34 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         const val PREVIEW_MS = 30_000L
         const val STACK_SERVICES_MS = 60_000L
 
+        /** The job window: the route's own default. A phone scrolls, so it takes more than a screenful. */
+        const val JOB_PAGE = 50
+
         /** Past panel-api's clamp of 660 seconds on an action's subprocess. */
         const val ACTION_TIMEOUT_SEC = 700L
+    }
+}
+
+/** Which of the history a window shows. The wire value is the name. */
+enum class GenFilter {
+    All,
+    Active,
+    Image,
+    Edit,
+    Video,
+    Failed,
+    ;
+
+    /** The value the route's `filter` takes. */
+    val slug: String get() = name.lowercase()
+
+    fun count(counts: GenCounts): Int = when (this) {
+        All -> counts.all
+        Active -> counts.active
+        Image -> counts.image
+        Edit -> counts.edit
+        Video -> counts.video
+        Failed -> counts.failed
     }
 }
 

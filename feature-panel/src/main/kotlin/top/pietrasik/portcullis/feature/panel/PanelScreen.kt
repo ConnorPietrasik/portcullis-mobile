@@ -446,11 +446,20 @@ internal class Polling<T> internal constructor(private val latest: MutableState<
  * The collection is a `LaunchedEffect` rather than `collectAsState`, which keys its collection on the
  * flow: a flow built in the composition would be torn down and restarted by its own first result.
  * Leaving composition cancels it, and so the request in flight.
+ *
+ * [key] is what the endpoint was asked about, for an endpoint whose answer depends on something the
+ * screen chooses. A new key starts empty rather than showing the last body under a question it does
+ * not answer, and restarts the collection to fetch the one that does.
  */
 @Composable
-internal fun <T> polled(api: PanelApi, active: Boolean = true, fetch: PanelApi.() -> Flow<Poll<T>>): Polling<T> {
-    val latest = remember(api) { mutableStateOf(Poll<T>()) }
-    LaunchedEffect(api, active) {
+internal fun <T> polled(
+    api: PanelApi,
+    active: Boolean = true,
+    key: Any? = null,
+    fetch: PanelApi.() -> Flow<Poll<T>>,
+): Polling<T> {
+    val latest = remember(api, key) { mutableStateOf(Poll<T>()) }
+    LaunchedEffect(api, active, key) {
         if (active) api.fetch().collect { latest.value = it }
     }
     return remember(latest) { Polling(latest) }
@@ -482,7 +491,7 @@ internal fun <T> Collapsible(
     content: @Composable (T) -> Unit,
 ) {
     var open by rememberFold(folds, foldKey, true)
-    val poll = polled(api, open, fetch)
+    val poll = polled(api, open, fetch = fetch)
     RefusalEffect(poll.value.failure, onSessionGone)
     Section(title, open, { open = !open }, poll.value, content)
 }
@@ -509,7 +518,7 @@ internal fun Option(text: String, chosen: Boolean, enabled: Boolean = true, onCl
 
 /** The row every slab is headed by. */
 @Composable
-private fun Header(title: String, open: Boolean) {
+internal fun Header(title: String, open: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -544,7 +553,7 @@ internal fun <T> Section(
 
 /** What a poll shows before it has answered: the reading, the refusal, or the wait for it. */
 @Composable
-private fun <T> States(poll: Poll<T>, content: @Composable (T) -> Unit) {
+internal fun <T> States(poll: Poll<T>, content: @Composable (T) -> Unit) {
     when {
         poll.body != null -> content(poll.body)
         poll.failure != null -> ErrorState(stringResource(poll.failure.messageRes))

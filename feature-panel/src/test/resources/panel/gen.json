@@ -91,8 +91,22 @@
     "ok": true,
     "reason": ""
   },
-  "active": [],
-  "counts": {"all": 41, "active": 0, "image": 33, "video": 6, "edit": 2, "failed": 1},
+  "active": [
+    {
+      "id": "job-000123",
+      "model": "NoctQ-V4",
+      "kind": "image",
+      "prompt": "a red fox in fresh snow, morning light",
+      "enhance": true,
+      "params": {"size": "1344x768", "seed": 42},
+      "state": "running",
+      "created_at": 1765000000,
+      "started_at": 1765000012,
+      "progress": 62.5,
+      "slot": "gentp1a"
+    }
+  ],
+  "counts": {"all": 42, "active": 1, "image": 34, "video": 6, "edit": 2, "failed": 1},
   "models": {
     "Krea2": {"kind": "image", "slots": ["gentp1a", "gentp1b"], "edits": false, "mlen": 8192, "mlen_min": 4096, "max_px": 4194304},
     "NoctQ-V4": {"kind": "image", "slots": ["gentp1a", "gentp1b", "gentp2"], "edits": true, "mlen": 9500, "mlen_min": 4096, "max_px": 4300800},

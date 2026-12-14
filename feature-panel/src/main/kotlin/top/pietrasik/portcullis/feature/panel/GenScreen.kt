@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -16,11 +18,13 @@ import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
+import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
 
 /**
- * The gen sub-app: the slots that could take a job, and whether any are running.
+ * The gen sub-app: the slots that could take a job, and the queue of the jobs it has taken.
  *
  * Its own screen rather than a third tab on [PanelScreen] — the panel's tabs read the machine, and
  * this is the one part of panel-api where the phone queues work instead of looking at it.
@@ -32,20 +36,35 @@ fun GenScreen(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        Collapsible(folds, "gen.slots", R.string.gen_slots, api, onSessionGone, fetch = { gen() }) { overview ->
-            Queue(overview.counts)
-            if (overview.slots.isEmpty()) {
-                EmptyState(stringResource(R.string.gen_no_slots))
-            } else {
-                overview.slots.forEach { SlotRow(it) }
-            }
+        var slotsOpen by rememberFold(folds, "gen.slots", true)
+        var queueOpen by rememberFold(folds, "gen.queue", true)
+
+        // Both sections read the overview: the slots are its slots, and the queue's tabs take their
+        // counts from it. So one poll serves both, and a screen with the two folds shut spends
+        // nothing on the metered link.
+        val overview = polled(api, slotsOpen || queueOpen) { gen() }
+        RefusalEffect(overview.value.failure, onSessionGone)
+
+        Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
+        QueueSection(api, overview.value.body, queueOpen, onSessionGone) { queueOpen = !queueOpen }
+    }
+}
+
+@Composable
+private fun Slots(overview: Poll<GenOverview>, open: Boolean, onToggle: () -> Unit) {
+    Section(R.string.gen_slots, open, onToggle, overview) { view ->
+        Tally(view.counts)
+        if (view.slots.isEmpty()) {
+            EmptyState(stringResource(R.string.gen_no_slots))
+        } else {
+            view.slots.forEach { SlotRow(it) }
         }
     }
 }
 
 /** What the queue is doing, in the two counts that are not a healthy zero. */
 @Composable
-private fun Queue(counts: GenCounts) {
+private fun Tally(counts: GenCounts) {
     val inFlight = counts.active.takeIf { it > 0 }
     val failed = counts.failed.takeIf { it > 0 }
     if (inFlight == null && failed == null) return

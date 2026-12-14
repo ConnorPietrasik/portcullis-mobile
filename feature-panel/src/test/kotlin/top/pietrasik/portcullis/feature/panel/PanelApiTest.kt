@@ -16,7 +16,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
+import top.pietrasik.portcullis.feature.panel.models.GenJob
+import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import java.math.BigDecimal
 
 /** The panel's endpoints against the payloads it actually answers with. */
 class PanelApiTest {
@@ -111,6 +114,105 @@ class PanelApiTest {
         server.takeRequest() // the first visit's first tick
         server.takeRequest() // the first visit's revalidation
         assertEquals("\"gen-1\"", server.takeRequest().headers["If-None-Match"]) // the second visit's
+    }
+
+    @Test
+    fun `the job list lands on its route with the filter and a page`() = runTest {
+        serve("gen-jobs")
+
+        val page = api.genJobs(GenFilter.Failed, 0).first().body
+
+        assertEquals("/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=failed", server.takeRequest().target)
+        assertEquals(3, page?.jobs?.size)
+    }
+
+    // A window is part of the question, so it goes out on the wire and names its own entry beside
+    // the filter's. No window sends nothing at all rather than a zero the route would read as an
+    // instant.
+    @Test
+    fun `a recency window goes on the wire and keys its own entry`() = runTest {
+        answer(fixture("gen-jobs"), etag = "\"day\"")
+        answer(fixture("gen-jobs"), etag = "\"all\"")
+        answer("", code = 304)
+
+        api.genJobs(GenFilter.All, 1_764_913_600).first()
+        api.genJobs(GenFilter.All, 0).first()
+        val revisited = api.genJobs(GenFilter.All, 1_764_913_600).take(2).toList()
+
+        assertEquals("/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=all&since=1764913600",
+            server.takeRequest().target)
+        assertEquals("/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=all", server.takeRequest().target)
+        assertEquals("\"day\"", server.takeRequest().headers["If-None-Match"])
+        assertEquals(revisited.first().body, revisited.last().body)
+        assertNull(revisited.last().failure)
+    }
+
+    // The card projection is what the route answers with: no params, no progress, and the
+    // enhanced rewrites gone.
+    @Test
+    fun `a job card decodes without the fields the page does not carry`() = runTest {
+        serve("gen-jobs")
+
+        val cards = api.genJobs(GenFilter.All, 0).first().body!!.jobs
+
+        assertNull(cards.first().params)
+        assertNull(cards.first().enhancedPrompt)
+        // The card carries no progress, so a render's ticks leave the page's etag standing — which
+        // is what makes the overview the queue's only source of the percentage.
+        assertNull(cards.first().progress)
+        assertEquals(GenJobCard.State.running, cards[0].state)
+        assertEquals(GenJobCard.Kind.image, cards[0].kind)
+        assertEquals("gentp1a", cards[0].slot)
+        assertEquals("blurry, extra fingers", cards[1].negativePrompt)
+        assertEquals(2097152, cards[2].artifact?.propertySize)
+        // A finished job's state is the one the row colours, and the reason is the server's.
+        assertEquals(GenJobCard.State.failed, cards[1].state)
+        assertEquals("radiance refused the size", cards[1].error)
+    }
+
+    // The other half of the same decision: the in-flight record is full, so the percentage the
+    // queue draws is here and nowhere on the page.
+    @Test
+    fun `the in-flight set carries the percentage the card does not`() = runTest {
+        serve("gen")
+
+        val inFlight = api.gen().first().body!!.active.single()
+
+        assertEquals(GenJob.State.running, inFlight.state)
+        assertEquals(BigDecimal("62.5"), inFlight.progress)
+        assertEquals("job-000123", inFlight.id)
+    }
+
+    // The two revalidating routes share the held map, and a filter is a different question from the
+    // one beside it — so one filter's etag must not go out for another's.
+    @Test
+    fun `each filter keeps its own etag`() = runTest {
+        answer(fixture("gen-jobs"), etag = "\"all\"")
+        answer(fixture("gen-jobs"), etag = "\"failed\"")
+        answer("", code = 304)
+
+        api.genJobs(GenFilter.All, 0).first()
+        api.genJobs(GenFilter.Failed, 0).first()
+        val revisited = api.genJobs(GenFilter.All, 0).take(2).toList()
+
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals("\"all\"", server.takeRequest().headers["If-None-Match"])
+        // The 304 leaves the list it was asked about standing.
+        assertEquals(revisited.first().body, revisited.last().body)
+        assertNull(revisited.last().failure)
+    }
+
+    @Test
+    fun `a filter's list opens on the body it kept`() = runTest {
+        answer(fixture("gen-jobs"), etag = "\"all\"")
+        answer("", code = 304)
+
+        api.genJobs(GenFilter.All, 0).first()
+        val kept = api.genJobs(GenFilter.All, 0).first().body
+
+        assertNotNull(kept)
+        assertEquals(3, kept?.jobs?.size)
     }
 
     @Test

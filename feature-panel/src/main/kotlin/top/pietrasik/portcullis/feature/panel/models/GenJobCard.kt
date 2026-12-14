@@ -30,7 +30,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * The gallery page's projection of a record: the JOB_CARD_FIELDS of it (gen_jobs classifies; main._gen_card projects), the remaining text clipped. The modal-only four are absent from the card's wire — but Pydantic can't drop inherited fields, so they're re-declared nullable here and stay listed in the contract; gen_jobs.JOB_CARD_HIDDEN names exactly them (tests/test_schemas.py ties the two together), and a new record field lands on the card without being re-declared.
+ * The gallery page's projection of a record: the JOB_CARD_FIELDS of it (gen_jobs classifies; main._gen_card projects), the remaining text clipped. The gen_jobs.JOB_CARD_HIDDEN fields are absent from the card's wire — but Pydantic can't drop inherited fields, so they're re-declared nullable here and stay listed in the contract (tests/test_schemas.py ties the two together), and a new record field lands on the card without being re-declared.
  *
  * @param id
  * @param model

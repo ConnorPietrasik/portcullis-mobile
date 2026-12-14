@@ -1,4 +1,7 @@
-Add the gen composer, queue, gallery, and settings
+Add the gen settings stuff (including max listed for queue)
+Add the gen main composer
+Add the gen edit mask painter
+Add the gen gallery
 Add most of Servitor
 Add the browser parts of Servitor
 Add a settings page for poll intervals; include wifi vs cellular settings

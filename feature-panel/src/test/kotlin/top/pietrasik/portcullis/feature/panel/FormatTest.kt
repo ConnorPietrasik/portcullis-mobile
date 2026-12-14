@@ -5,6 +5,7 @@ import java.math.BigDecimal
 import java.time.ZoneOffset
 import java.util.Locale
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class FormatTest {
@@ -121,10 +122,23 @@ class FormatTest {
     }
 
     @Test
-    fun `a duration is hours and minutes, not a count of seconds`() {
+    fun `a duration carries the unit that makes it readable, not a count of seconds`() {
         assertEquals("45s", duration(BigDecimal(45)))
         assertEquals("2m", duration(BigDecimal(120)))
         assertEquals("12h 33m", duration(BigDecimal(45180)))
+        // A job history runs to weeks, and "417h" is not a reading of seventeen days.
+        assertEquals("17d 9h", duration(BigDecimal(1503240)))
         assertEquals("-", duration(null))
+    }
+
+    // A job's age is read off the phone's clock against the server's stamp, and the two are not the
+    // same clock: a phone running behind must not read a negative age.
+    @Test
+    fun `a stamp becomes how long ago it was`() {
+        assertEquals("0s", elapsed(BigDecimal(1000), 1_000_000))
+        assertEquals("3m", elapsed(BigDecimal(820), 1_000_000))
+        assertEquals("1h 4m", elapsed(BigDecimal.ZERO, 3_840_000))
+        assertEquals("0s", elapsed(BigDecimal(2000), 1_000_000))
+        assertNull(elapsed(null))
     }
 }

@@ -1,0 +1,45 @@
+{
+  "jobs": [
+    {
+      "id": "job-000123",
+      "model": "NoctQ-V4",
+      "kind": "image",
+      "prompt": "a red fox in fresh snow, morning light",
+      "enhance": true,
+      "state": "running",
+      "created_at": 1765000000,
+      "started_at": 1765000012,
+      "slot": "gentp1a"
+    },
+    {
+      "id": "job-000122",
+      "model": "Krea2",
+      "kind": "video",
+      "prompt": "a red fox trotting through a snowy pine forest",
+      "negative_prompt": "blurry, extra fingers",
+      "enhance": false,
+      "state": "failed",
+      "created_at": 1764999000,
+      "finished_at": 1764999400,
+      "error": "radiance refused the size",
+      "slot": "gentp2"
+    },
+    {
+      "id": "job-000121",
+      "model": "Moss",
+      "kind": "image",
+      "prompt": "a portrait in low light",
+      "enhance": false,
+      "state": "completed",
+      "created_at": 1764998000,
+      "finished_at": 1764998030,
+      "artifact": {
+        "url": "/gen/artifacts/job-000121.png",
+        "mime": "image/png",
+        "size": 2097152,
+        "thumb": "/gen/artifacts/job-000121.webp"
+      }
+    }
+  ],
+  "next": 121
+}

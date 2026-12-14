@@ -114,9 +114,14 @@ fun duration(seconds: BigDecimal?): String {
     return when {
         total < 60 -> "${total}s"
         total < 3600 -> "${total / 60}m"
-        else -> "${total / 3600}h ${(total % 3600) / 60}m"
+        total < 86_400 -> "${total / 3600}h ${(total % 3600) / 60}m"
+        else -> "${total / 86_400}d ${(total % 86_400) / 3600}h"
     }
 }
+
+/** An epoch-second stamp as how long ago it was; a stamp ahead of the clock reads as just now. */
+fun elapsed(epochSeconds: BigDecimal?, nowMillis: Long = System.currentTimeMillis()): String? =
+    epochSeconds?.let { duration(BigDecimal((nowMillis / 1000 - it.toLong()).coerceAtLeast(0))) }
 
 /**
  * A card's label, and the panel's own: the 0-based ROCR index, which is what
