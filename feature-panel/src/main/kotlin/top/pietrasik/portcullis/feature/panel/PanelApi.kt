@@ -135,6 +135,9 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         return poll(intervalMillis, cached<GenPage>(key)) { send(key, GenPage.serializer(), revalidate = true) }
     }
 
+    /** A stored file's root-relative path — `/gen/job-7-thumb.webp` — on the panel's host. */
+    fun mediaUrl(path: String): String = base.newBuilder().encodedPath(path).build().toString()
+
     // ───────────────────────────── the ones that change something ─────────────────────────────
 
     /**

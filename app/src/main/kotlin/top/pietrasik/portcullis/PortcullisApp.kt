@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import dagger.Module
 import dagger.Provides
+import coil3.ImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dagger.hilt.InstallIn
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,6 +21,7 @@ import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.UnlockAvailability
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.network.XhrHint
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.QueueLimit
@@ -78,9 +81,9 @@ object AppModule {
         LanOverride(context, DOMAIN, BuildConfig.LAN_SERVER_IP)
 
     /**
-     * One client for every service: the DNS override and the cookie jar both live on it, and the
-     * session *is* the cookie that jar holds, so a second client would be a second, separately
-     * unauthenticated identity.
+     * One client for every service: the DNS override, the cookie jar and the XHR hint all live on
+     * it, and the session *is* the cookie that jar holds, so a second client would be a second,
+     * separately unauthenticated identity.
      */
     @Provides
     @Singleton
@@ -88,6 +91,7 @@ object AppModule {
         OkHttpClient.Builder()
             .dns(lan.dns)
             .cookieJar(cookies)
+            .addInterceptor(XhrHint)
             .build()
 
     @Provides
@@ -97,6 +101,20 @@ object AppModule {
     @Provides
     @Singleton
     fun api(http: OkHttpClient): ApiClient = ApiClient(http)
+
+    /**
+     * Coil over the one client, so an artifact answers with the same session and DNS override as the
+     * call that named it.
+     *
+     * Artifacts are immutable — written once, then GC'd — so Coil caching every response it fetches
+     * is right here and revalidating would cost a round trip to learn nothing.
+     */
+    @Provides
+    @Singleton
+    fun imageLoader(http: OkHttpClient, @ApplicationContext context: Context): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .build()
 
     @Provides
     @Singleton

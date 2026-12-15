@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
@@ -36,6 +37,7 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
 @Composable
 fun GenScreen(
     api: PanelApi,
+    images: ImageLoader,
     folds: Folds,
     listed: QueueLimit,
     onOpenCompose: () -> Unit,
@@ -73,7 +75,9 @@ fun GenScreen(
         RefusalEffect(overview.value.failure, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
-        QueueSection(api, overview.value.body, listed.limit.value, queueOpen, onSessionGone) { queueOpen = !queueOpen }
+        QueueSection(api, images, overview.value.body, listed.limit.value, queueOpen, onSessionGone) {
+            queueOpen = !queueOpen
+        }
     }
 }
 

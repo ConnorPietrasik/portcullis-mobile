@@ -26,6 +26,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import coil3.ImageLoader
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import top.pietrasik.portcullis.core.auth.Authelia
@@ -63,6 +64,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var panel: PanelApi
+
+    @Inject
+    lateinit var images: ImageLoader
 
     @Inject
     lateinit var folds: Folds
@@ -115,7 +119,8 @@ class MainActivity : ComponentActivity() {
                 // What the session state allows: a locked vault offers the prompt, an empty one
                 // offers the portal, and an open one gets the app.
                 when (session) {
-                    is StoredSession.Ready -> SignedIn(lan, panel, folds, queueLimit, signOut, onSessionRead)
+                    is StoredSession.Ready ->
+                        SignedIn(lan, panel, images, folds, queueLimit, signOut, onSessionRead)
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -162,6 +167,7 @@ private fun LockedScreen(onUnlock: () -> Unit) {
 private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
+    images: ImageLoader,
     folds: Folds,
     queueLimit: QueueLimit,
     signOut: SignOut,
@@ -211,6 +217,7 @@ private fun SignedIn(
                 if (folds.ready.value && queueLimit.ready.value) {
                     GenScreen(
                         api = panel,
+                        images = images,
                         folds = folds,
                         listed = queueLimit,
                         onOpenCompose = { backStack.add(GenCompose) },

@@ -34,10 +34,10 @@
       "created_at": 1764998000,
       "finished_at": 1764998030,
       "artifact": {
-        "url": "/gen/artifacts/job-000121.png",
+        "url": "/gen/job-000121.png",
         "mime": "image/png",
         "size": 2097152,
-        "thumb": "/gen/artifacts/job-000121.webp"
+        "thumb": "/gen/job-000121-thumb.webp"
       }
     }
   ],

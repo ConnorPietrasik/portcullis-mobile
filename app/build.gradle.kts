@@ -69,6 +69,10 @@ dependencies {
     // Transitions.kt reads its swipe edges directly, so this is declared rather than inherited.
     implementation(libs.androidx.navigationevent)
 
+    // Coil fetches artifacts through the app's OkHttpClient, so the DNS override and the cookie
+    // jar reach them; :feature-panel takes the ImageLoader this module provides.
+    implementation(libs.coil.network.okhttp)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)

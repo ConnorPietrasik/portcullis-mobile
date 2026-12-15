@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.junit5.StartStop
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -169,9 +170,19 @@ class PanelApiTest {
         assertEquals("gentp1a", cards[0].slot)
         assertEquals("blurry, extra fingers", cards[1].negativePrompt)
         assertEquals(2097152, cards[2].artifact?.propertySize)
+        assertEquals("/gen/job-000121-thumb.webp", cards[2].artifact?.thumb)
         // A finished job's state is the one the row colours, and the reason is the server's.
         assertEquals(GenJobCard.State.failed, cards[1].state)
         assertEquals("radiance refused the size", cards[1].error)
+    }
+
+    // A record names its files from the root while the API hangs off /api/, so a thumb resolved
+    // against the base's path would ask for /api/gen/… and 404 every picture in the queue.
+    @Test
+    fun `a stored file resolves on the panel's host and not under the api`() {
+        val panel = PanelApi(ApiClient(OkHttpClient.Builder().build()), "https://panel.test/api/".toHttpUrl())
+
+        assertEquals("https://panel.test/gen/job-7-thumb.webp", panel.mediaUrl("/gen/job-7-thumb.webp"))
     }
 
     // The other half of the same decision: the in-flight record is full, so the percentage the
@@ -293,17 +304,6 @@ class PanelApiTest {
         assertEquals("/api/stack-services", server.takeRequest().target)
         assertEquals(14, services!!.services.size)
         assertEquals("LLM TP2", services.services.first { it.name == "gpu-tp2" }.display)
-    }
-
-    // Without the hint an expired session is a 302 into the portal, which OkHttp follows into a 200
-    // full of HTML. :core-network adds it; this is the proof it survives the trip through PanelApi.
-    @Test
-    fun `every poll declares itself an xhr`() = runTest {
-        serve("metrics")
-
-        api.metrics().first()
-
-        assertEquals("XMLHttpRequest", server.takeRequest().headers["X-Requested-With"])
     }
 
     @Test

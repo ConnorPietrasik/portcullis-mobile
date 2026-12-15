@@ -57,7 +57,7 @@ class ApiClient(private val client: OkHttpClient) {
         ApiClient(client.newBuilder().readTimeout(readTimeout).build())
 
     suspend fun <T> send(request: Request, decode: KSerializer<T>): ApiResponse<T> {
-        val raw = await(client.newCall(xhrHint(request)))
+        val raw = await(client.newCall(request))
         return when {
             raw.code == 304 -> ApiResponse.NotModified
             raw.code == 204 || raw.code == 205 -> ApiResponse.NoContent
@@ -68,16 +68,6 @@ class ApiClient(private val client: OkHttpClient) {
             else -> ApiResponse.Success(apiJson.decodeFromString(decode, raw.body), raw.etag)
         }
     }
-
-    /**
-     * Every call declares itself an XHR. That is what makes Authelia answer an expired session
-     * with a 401 instead of a 302 into the portal, which OkHttp would follow into a 200 full of
-     * HTML — the same trick `:core-auth`'s login client uses. A caller that set the header keeps
-     * its own value.
-     */
-    private fun xhrHint(request: Request): Request =
-        if (request.header("X-Requested-With") != null) request
-        else request.newBuilder().header("X-Requested-With", "XMLHttpRequest").build()
 
     /**
      * Cancelling the caller cancels the request. Reading stays on OkHttp's thread and decoding

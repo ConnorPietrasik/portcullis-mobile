@@ -1,10 +1,13 @@
 package top.pietrasik.portcullis.feature.panel
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,11 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Slab
+import top.pietrasik.portcullis.feature.panel.models.GenArtifact
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
@@ -29,6 +37,7 @@ import java.math.BigDecimal
 @Composable
 internal fun QueueSection(
     api: PanelApi,
+    images: ImageLoader,
     overview: GenOverview?,
     limit: Int,
     open: Boolean,
@@ -60,7 +69,7 @@ internal fun QueueSection(
                         ),
                     )
                 } else {
-                    body.jobs.forEach { JobRow(it, progressOf[it.id]) }
+                    body.jobs.forEach { JobRow(it, progressOf[it.id], api, images) }
                     if (body.next != null) Footnote(stringResource(R.string.gen_capped))
                 }
                 reach.wider()?.let { wider ->
@@ -111,45 +120,79 @@ private fun FilterRow(counts: GenCounts?, filter: GenFilter, onFilter: (GenFilte
 
 /** One job: what was asked for, where it got to, and what came of it. */
 @Composable
-private fun JobRow(job: GenJobCard, progress: BigDecimal?) {
+private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images: ImageLoader) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val live = job.state.live
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(job.id.removePrefix("job-").let { "#$it" }, style = MaterialTheme.typography.titleSmall)
-            Text(job.state.value, style = MaterialTheme.typography.bodySmall, color = job.state.tone()?.color() ?: muted)
-        }
-        // The prompt is the server's clipped one and the negative is the same request's second half.
-        // The enhanced rewrite is not on the card at all.
-        Text(
-            buildString {
-                append(job.prompt)
-                job.negativePrompt?.takeIf(String::isNotBlank)?.let { append(" · not $it") }
-            },
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val moved = elapsed(
-            if (live) job.startedAt ?: job.createdAt else job.finishedAt ?: job.createdAt,
-        )
-        Footnote(
-            listOfNotNull(job.model, job.slot, moved?.let { stringResource(R.string.gen_ago, it) })
-                .joinToString(" · "),
-        )
-        progress?.let { percent ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Bar(percent.toDouble() / 100, MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                Footnote("${plain(percent)}%")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        job.artifact?.Thumb(api, images)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(job.id.removePrefix("job-").let { "#$it" }, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    job.state.value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = job.state.tone()?.color() ?: muted,
+                )
             }
+            // The prompt is the server's clipped one and the negative is the same request's second
+            // half. The enhanced rewrite is not on the card at all.
+            Text(
+                buildString {
+                    append(job.prompt)
+                    job.negativePrompt?.takeIf(String::isNotBlank)?.let { append(" · not $it") }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val moved = elapsed(
+                if (live) job.startedAt ?: job.createdAt else job.finishedAt ?: job.createdAt,
+            )
+            Footnote(
+                listOfNotNull(job.model, job.slot, moved?.let { stringResource(R.string.gen_ago, it) })
+                    .joinToString(" · "),
+            )
+            progress?.let { percent ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Bar(percent.toDouble() / 100, MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                    Footnote("${plain(percent)}%")
+                }
+            }
+            job.error?.takeIf(String::isNotBlank)?.let { Footnote(it, Tone.Crit) }
         }
-        job.error?.takeIf(String::isNotBlank)?.let { Footnote(it, Tone.Crit) }
     }
 }
+
+/**
+ * The thumb rather than the artifact: a 640px webp where the file is whatever the model wrote, on a
+ * metered link. A job whose thumb never wrote shows nothing rather than pulling the whole picture
+ * down to shrink it.
+ */
+@Composable
+private fun GenArtifact.Thumb(api: PanelApi, images: ImageLoader) {
+    val path = thumb ?: return
+    AsyncImage(
+        model = api.mediaUrl(path),
+        contentDescription = null,
+        imageLoader = images,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(ThumbSize)
+            .clip(RoundedCornerShape(ThumbCorner))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = ThumbPlaceholder)),
+    )
+}
+
+private val ThumbSize = 56.dp
+private val ThumbCorner = 10.dp
+private const val ThumbPlaceholder = 0.14f
 
 /** The states a job is still moving through; the rest are the history. */
 private val InFlight = setOf(

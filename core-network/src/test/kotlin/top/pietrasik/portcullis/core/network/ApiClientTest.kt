@@ -170,27 +170,6 @@ class ApiClientTest {
         }
     }
 
-    // Without the hint an expired Authelia session is a 302 into the portal, which OkHttp follows
-    // into a 200 of HTML; with it the edge answers 401 and the screen can act.
-    @Test
-    fun `every request carries the xhr hint that keeps the edge on 401`() = runTest {
-        server.enqueue(respond(200, """{"id":"g1","title":"a card"}"""))
-
-        api.send(get(), GenCard.serializer())
-
-        assertEquals("XMLHttpRequest", server.takeRequest().headers["X-Requested-With"])
-    }
-
-    @Test
-    fun `a caller-set xhr header is left alone`() = runTest {
-        server.enqueue(respond(200, """{"id":"g1","title":"a card"}"""))
-        val request = get().newBuilder().header("X-Requested-With", "custom").build()
-
-        api.send(request, GenCard.serializer())
-
-        assertEquals("custom", server.takeRequest().headers["X-Requested-With"])
-    }
-
     // The callback bridge exists so leaving a screen stops the download; prove the cancellation
     // reaches the wire. The waits are real-time latches on IO threads, which runTest's virtual
     // clock does not model, so each is bounded and asserted rather than scheduled.
