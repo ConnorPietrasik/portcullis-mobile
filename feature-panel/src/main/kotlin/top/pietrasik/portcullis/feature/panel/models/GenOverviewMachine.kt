@@ -44,7 +44,7 @@ data class GenOverviewMachine (
     val slots: kotlin.collections.List<GenSlot>,
 
     @SerialName(value = "active")
-    val active: kotlin.collections.List<GenJob>,
+    val active: kotlin.collections.List<GenActiveJob>,
 
     @SerialName(value = "counts")
     val counts: GenCounts,

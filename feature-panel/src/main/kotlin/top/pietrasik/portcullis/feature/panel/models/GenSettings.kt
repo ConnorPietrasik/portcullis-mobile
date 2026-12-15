@@ -30,6 +30,7 @@ import kotlinx.serialization.SerialName
 /**
  * @param purposes
  * @param enhance
+ * @param autotag
  * @param negative
  * @param gcDays
  */
@@ -42,6 +43,9 @@ data class GenSettings (
 
     @SerialName(value = "enhance")
     val enhance: GenEnhance,
+
+    @SerialName(value = "autotag")
+    val autotag: GenAutotagSettings,
 
     @SerialName(value = "negative")
     val negative: kotlin.collections.Map<kotlin.String, kotlin.Boolean>,

@@ -121,6 +121,49 @@ class GenComposeTest {
         assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = true)))
     }
 
+    // The pin rides only when asked for: an untouched form leaves it off the body and the record takes
+    // the store's own default, so asking is the only departure the wire names.
+    @Test
+    fun `the pin rides only when asked for`() {
+        assertEquals(
+            """{"model":"NoctQ-V4","prompt":"p","params":{"size":"1024x1024","seed":-1}}""",
+            wire(bodyFor(view, Draft(prompt = "p"))),
+        )
+        assertTrue(bodyFor(view, Draft(prompt = "p", saved = true))?.saved == true)
+    }
+
+    // Names are normalized on the way out, so the record carries the slugs the gate vouched for and a
+    // blank field leaves the record untagged rather than sending an empty list.
+    @Test
+    fun `typed names ride normalized, and a blank field rides nothing`() {
+        assertEquals(
+            listOf("golden-hour", "portrait"),
+            bodyFor(view, Draft(prompt = "p", tags = "Golden Hour, portrait"))?.tags,
+        )
+        assertNull(bodyFor(view, Draft(prompt = "p", tags = "  "))?.tags)
+        // The gate is create's own, so a name it would refuse stops the queue before the request goes.
+        assertNull(bodyFor(view, Draft(prompt = "p", tags = "fox, fox!!")))
+    }
+
+    // The post-pass is asked for the way the rewrite is: an ask the target cannot honour is a flat no
+    // rather than a job whose pass is guaranteed to fail, and a video never asks at all — create
+    // refuses an explicit true there.
+    @Test
+    fun `the auto-tag ask is answered with what the target can run`() {
+        // Untouched leaves it to the settings' default, which the fixture ships off.
+        assertNull(bodyFor(view, Draft(prompt = "p"))?.autotag)
+        assertTrue(bodyFor(view, Draft(prompt = "p", autotag = true))?.autotag == true)
+
+        val broken = view.copy(autotagTarget = view.autotagTarget.copy(ok = false, reason = "no llm entry"))
+        assertTrue(bodyFor(broken, Draft(prompt = "p", autotag = true))?.autotag == false)
+        // A video's ask is dropped rather than sent: create refuses it, and the settings' default must
+        // not speak for a job that has no picture to read.
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", autotag = true)
+        assertNull(bodyFor(view, video)?.autotag)
+        assertNull(bodyFor(view, video.copy(autotag = null))?.autotag)
+        assertNull(bodyFor(view, Draft(model = "Minimax-H3-T2V", prompt = "p", saved = true))?.autotag)
+    }
+
     @Test
     fun `the settings' own set is not named on the wire`() {
         assertNull(bodyFor(view, Draft(prompt = "p", enhance = true))?.enhanceVariant)

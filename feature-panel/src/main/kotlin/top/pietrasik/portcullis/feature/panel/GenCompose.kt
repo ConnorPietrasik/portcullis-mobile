@@ -1,12 +1,16 @@
 package top.pietrasik.portcullis.feature.panel
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -86,8 +90,11 @@ fun GenComposeScreen(api: PanelApi, onSessionGone: () -> Unit) {
                             label = { Text(stringResource(R.string.gen_compose_negative)) },
                         )
                     }
+                    TagField(draft)
                     Frames(view, model, draft)
                     Enhance(view, model, draft)
+                    Autotag(view, model, draft)
+                    Keep(draft)
                 }
                 SendRow(api, send, draft, bodyFor(view, draft.value))
             }
@@ -207,16 +214,61 @@ private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>)
             Footnote(stringResource(R.string.gen_compose_seconds_gate), Tone.Crit)
         }
     }
-    // The letters keyboard rather than the numeric one: the field's own default opens with a
-    // minus, which a numeric pad cannot always produce.
-    NumberField(R.string.gen_compose_seed, draft.value.seed, KeyboardType.Text) {
-        draft.value = draft.value.copy(seed = it)
-    }
+    SeedField(draft)
     val seed = draft.value.seed.trim()
     if (seed.isNotEmpty() && !seedTyped(seed)) {
         Footnote(stringResource(R.string.gen_compose_seed_gate), Tone.Crit)
     }
-    Footnote(stringResource(R.string.gen_compose_seed_hint))
+}
+
+/**
+ * The seed as a footnote, the field behind a tap: random is the standing answer, so it costs
+ * the note's room and nothing more until a run asks for a named seed.
+ */
+@Composable
+private fun SeedField(draft: MutableState<Draft>) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val seed = draft.value.seed.trim()
+    val shown = if (seed.isEmpty() || seed == "-1") {
+        stringResource(R.string.gen_compose_seed_random)
+    } else {
+        stringResource(R.string.gen_compose_seed_set, seed)
+    }
+    Footnote(shown, modifier = Modifier.clickable { editing = true })
+    if (editing) {
+        SeedDialog(seed, onPick = { draft.value = draft.value.copy(seed = it); editing = false },
+            onDismiss = { editing = false })
+    }
+}
+
+@Composable
+private fun SeedDialog(seed: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var typed by remember(seed) { mutableStateOf(seed) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.gen_compose_seed)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    singleLine = true,
+                    // The letters keyboard rather than the numeric one: the field's own default
+                    // opens with a minus, which a numeric pad cannot always produce.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
+                )
+                val entered = typed.trim()
+                if (entered.isNotEmpty() && !seedTyped(entered)) {
+                    Footnote(stringResource(R.string.gen_compose_seed_gate), Tone.Crit)
+                }
+                Footnote(stringResource(R.string.gen_compose_seed_hint))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(typed) }) { Text(stringResource(R.string.panel_apply)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.panel_cancel)) } },
+    )
 }
 
 /** Whether the prompt is rewritten first, and by which set. */
@@ -252,6 +304,57 @@ private fun Enhance(view: GenOverview, model: String, draft: MutableState<Draft>
                 }
             }
         }
+    }
+}
+
+/**
+ * Names for the job, as a comma-separated list.
+ *
+ * One field rather than chips: at create there is nothing to take a name off. The gate is create's own,
+ * so a name it would refuse is said here rather than left to its refusal.
+ */
+@Composable
+private fun TagField(draft: MutableState<Draft>) {
+    val names = tagNames(draft.value.tags)
+    OutlinedTextField(
+        value = draft.value.tags,
+        onValueChange = { draft.value = draft.value.copy(tags = it) },
+        label = { Text(stringResource(R.string.gen_compose_tags)) },
+    )
+    if (names.isNotEmpty() && !tagsTyped(names)) {
+        Footnote(stringResource(R.string.gen_compose_tags_gate), Tone.Crit)
+    }
+}
+
+/**
+ * Whether the finished picture is tagged after the fact.
+ *
+ * The toggle is the create-time default only — it never gates the runner — and it stands where the
+ * route would refuse the ask: a video has no picture to read, and a target the engine cannot reach
+ * would fail the pass.
+ */
+@Composable
+private fun Autotag(view: GenOverview, model: String, draft: MutableState<Draft>) {
+    if (view.models.getValue(model).kind != GenModelInfo.Kind.image) return
+    val target = view.autotagTarget
+    val on = draft.value.autotag ?: view.autotag.enabled
+
+    Tick(on, stringResource(R.string.gen_compose_autotag), enabled = target.ok) {
+        draft.value = draft.value.copy(autotag = !on)
+    }
+    if (!target.ok) {
+        Footnote(
+            target.reason.takeIf(String::isNotBlank) ?: stringResource(R.string.gen_autotag_no_target),
+            Tone.Warn,
+        )
+    }
+}
+
+/** Whether the job is pinned, which is what lifts it out of the store's trim and the age GC. */
+@Composable
+private fun Keep(draft: MutableState<Draft>) {
+    Tick(draft.value.saved, stringResource(R.string.gen_compose_keep)) {
+        draft.value = draft.value.copy(saved = !draft.value.saved)
     }
 }
 
@@ -360,6 +463,12 @@ internal data class Draft(
     val enhance: Boolean? = null,
     /** The prompt set to rewrite with; blank is the settings' own default. */
     val variant: String = "",
+    /** Names for the job's tags, typed as a list; blank leaves the record untagged. */
+    val tags: String = "",
+    /** Null leaves the post-pass to the settings' default, and images only carry it at all. */
+    val autotag: Boolean? = null,
+    /** Queue it pinned: a saved record outlives the store's count trim and the age GC. */
+    val saved: Boolean = false,
 )
 
 /** Pending edits as a string, so a rotation restores them rather than resetting the form. */
@@ -386,13 +495,15 @@ internal fun resolveModel(view: GenOverview, picked: String): String? {
 /**
  * The body the create route takes, or null while there is nothing to queue.
  *
- * A blank prompt is the only thing that stops it: everything else the form leaves out is left off
- * the body, and the server's own default stands in its place.
+ * A blank prompt or a tag create would refuse stops it; everything else the form leaves out is
+ * left off the body, and the server's own default stands in its place.
  */
 internal fun bodyFor(view: GenOverview, draft: Draft): GenJobBody? {
     val model = resolveModel(view, draft.model) ?: return null
     val prompt = draft.prompt.trim()
     if (prompt.isEmpty()) return null
+    val tags = tagNames(draft.tags)
+    if (!tagsTyped(tags)) return null
 
     val info = view.models.getValue(model)
     val params = buildMap<String, JsonElement> {
@@ -427,6 +538,13 @@ internal fun bodyFor(view: GenOverview, draft: Draft): GenJobBody? {
             else -> draft.enhance?.let { it && promptSet(view, model, mode, variant) }
         },
         enhanceVariant = variant.takeIf { it.isNotEmpty() && it != DEFAULT_VARIANT },
+        autotag = if (info.kind == GenModelInfo.Kind.video) {
+            null
+        } else {
+            draft.autotag?.let { it && view.autotagTarget.ok }
+        },
+        tags = tags.takeIf(List<String>::isNotEmpty),
+        saved = draft.saved,
         params = params,
     )
 }

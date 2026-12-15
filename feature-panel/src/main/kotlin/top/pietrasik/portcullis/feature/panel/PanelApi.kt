@@ -18,12 +18,18 @@ import top.pietrasik.portcullis.feature.panel.models.ActionResult
 import top.pietrasik.portcullis.feature.panel.models.Actions
 import top.pietrasik.portcullis.feature.panel.models.ContainerAction
 import top.pietrasik.portcullis.feature.panel.models.Containers
+import top.pietrasik.portcullis.feature.panel.models.GenAutotagResults
+import top.pietrasik.portcullis.feature.panel.models.GenBatchBody
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
+import top.pietrasik.portcullis.feature.panel.models.GenSaveBody
+import top.pietrasik.portcullis.feature.panel.models.GenSavedResults
 import top.pietrasik.portcullis.feature.panel.models.GenSettingsSaved
+import top.pietrasik.portcullis.feature.panel.models.GenTaggedResults
+import top.pietrasik.portcullis.feature.panel.models.GenTagsBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAssignBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAutostartBody
 import top.pietrasik.portcullis.feature.panel.models.GpuPool
@@ -201,6 +207,35 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         post("gen/jobs", apiJson.encodeToString(GenJobBody.serializer(), body), GenJob.serializer())
 
     /**
+     * Pins or unpins [ids] for the gallery: a saved record is spared the store's count trim and the
+     * age GC, so it is the one thing that keeps a picture.
+     */
+    suspend fun saveGenJobs(ids: List<String>, saved: Boolean): Poll<GenSavedResults> =
+        post(
+            "gen/jobs/save",
+            apiJson.encodeToString(GenSaveBody.serializer(), GenSaveBody(ids, saved)),
+            GenSavedResults.serializer(),
+        )
+
+    /**
+     * Adds and removes tag names across [ids]. Removing a name a job does not carry is a no-op per
+     * id rather than a refusal, so a stale chip's ✕ still answers.
+     */
+    suspend fun tagGenJobs(ids: List<String>, add: List<String>, remove: List<String>): Poll<GenTaggedResults> =
+        post(
+            "gen/jobs/tags",
+            apiJson.encodeToString(GenTagsBody.serializer(), GenTagsBody(ids, add, remove)),
+            GenTaggedResults.serializer(),
+        )
+
+    /**
+     * Marks [ids] for the auto-tag post-pass — the only way a picture that is already finished ever
+     * gets tagged, and how a `done` one is tagged again.
+     */
+    suspend fun autotagGenJobs(ids: List<String>): Poll<GenAutotagResults> =
+        post("gen/jobs/autotag", apiJson.encodeToString(GenBatchBody.serializer(), GenBatchBody(ids)), GenAutotagResults.serializer())
+
+    /**
      * The gen settings, changed.
      *
      * A PATCH merges the body into the stored document at every depth, where a null deletes a key,
@@ -280,6 +315,7 @@ enum class GenFilter {
     Edit,
     Video,
     Failed,
+    Saved,
     ;
 
     /** The value the route's `filter` takes. */
@@ -292,6 +328,7 @@ enum class GenFilter {
         Edit -> counts.edit
         Video -> counts.video
         Failed -> counts.failed
+        Saved -> counts.saved
     }
 }
 

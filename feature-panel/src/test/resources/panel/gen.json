@@ -91,6 +91,14 @@
     "ok": true,
     "reason": ""
   },
+  "autotag_target": {
+    "instance": "gpu-writer",
+    "model": "Writer",
+    "running": true,
+    "ip": "172.18.0.20",
+    "ok": true,
+    "reason": ""
+  },
   "active": [
     {
       "id": "job-000123",
@@ -106,7 +114,7 @@
       "slot": "gentp1a"
     }
   ],
-  "counts": {"all": 42, "active": 1, "image": 34, "video": 6, "edit": 2, "failed": 1},
+  "counts": {"all": 42, "active": 1, "image": 34, "video": 6, "edit": 2, "failed": 1, "saved": 3, "saved_bytes": 6291456},
   "models": {
     "Krea2": {"kind": "image", "slots": ["gentp1a", "gentp1b"], "edits": false, "mlen": 8192, "mlen_min": 8192, "max_px": 4194304},
     "NoctQ-V4": {"kind": "image", "slots": ["gentp1a", "gentp1b", "gentp2"], "edits": true, "mlen": 30000, "mlen_min": 9500, "max_px": 4300800},
@@ -123,6 +131,8 @@
     "instance": "gpu-writer",
     "model": "Writer"
   },
+  "autotag": {"enabled": false, "instance": "gpu-writer", "model": "Writer"},
   "negative": {"NoctQ-V4": false},
-  "gc_days": 14
+  "gc_days": 14,
+  "tags": {"fox": 12, "snow": 9, "golden-hour": 4, "portrait": 2}
 }

@@ -1,0 +1,11 @@
+{
+  "results": [
+    {
+      "id": "job-000121",
+      "ok": true,
+      "saved": true,
+      "tags": ["fox", "snow"],
+      "autotag": { "state": "pending", "model": "", "at": null, "added": [], "error": null }
+    }
+  ]
+}

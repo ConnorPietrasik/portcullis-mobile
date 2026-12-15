@@ -54,6 +54,9 @@ import kotlinx.serialization.Contextual
  * @param radianceVideoId
  * @param startedAt
  * @param finishedAt
+ * @param saved
+ * @param tags
+ * @param autotag
  */
 @Serializable
 
@@ -108,7 +111,7 @@ data class GenJobCard (
     val error: kotlin.String? = null,
 
     @SerialName(value = "artifact")
-    val artifact: GenArtifact? = null,
+    val artifact: GenMedia? = null,
 
     @SerialName(value = "edit")
     val edit: GenEdit? = null,
@@ -123,7 +126,16 @@ data class GenJobCard (
     val startedAt: java.math.BigDecimal? = null,
 
     @Contextual @SerialName(value = "finished_at")
-    val finishedAt: java.math.BigDecimal? = null
+    val finishedAt: java.math.BigDecimal? = null,
+
+    @SerialName(value = "saved")
+    val saved: kotlin.Boolean? = false,
+
+    @SerialName(value = "tags")
+    val tags: kotlin.collections.List<kotlin.String>? = null,
+
+    @SerialName(value = "autotag")
+    val autotag: GenAutotag? = null
 
 ) {
 

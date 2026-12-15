@@ -76,6 +76,7 @@ fun GenSettingsScreen(api: PanelApi, listed: QueueLimit, onSessionGone: () -> Un
         States(overview.value) { view ->
             Purposes(view, edits)
             Enhance(view, edits)
+            AutoTag(view, edits)
             Negative(view, edits)
             Listed(listed)
 
@@ -151,7 +152,8 @@ private fun Enhance(view: GenOverview, edits: MutableState<Edits>) {
         // The route validates the stored target on every patch, so one the fleet no longer answers
         // for would refuse a save that never mentioned it until a new one is picked.
         if (target == null || model !in target.llms) {
-            Footnote(stringResource(R.string.gen_settings_target_stranded), Tone.Warn)
+            val which = stringResource(R.string.gen_settings_enhance)
+            Footnote(stringResource(R.string.gen_settings_target_stranded, which), Tone.Warn)
         }
     }
 
@@ -169,6 +171,56 @@ private fun Enhance(view: GenOverview, edits: MutableState<Edits>) {
                 edits.value = edits.value.copy(
                     enhanceInstance = if (retargeted) picked else null,
                     enhanceModel = if (retargeted) llm else null,
+                )
+            },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
+/**
+ * Whether a finished picture is tagged after the fact, and by what.
+ *
+ * The toggle is the create-time default only: it never gates the runner, so a job marked by hand is
+ * serviced whatever it says. The target is the same pair the enhancer's is, and stranded the same way.
+ */
+@Composable
+private fun AutoTag(view: GenOverview, edits: MutableState<Edits>) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val stored = view.autotag
+    val on = edits.value.autotagEnabled ?: stored.enabled
+    val instance = edits.value.autotagInstance ?: stored.instance
+    val model = edits.value.autotagModel ?: stored.model
+
+    Slab(Modifier.fillMaxWidth()) {
+        Heading(R.string.gen_settings_autotag)
+        Tick(on, stringResource(R.string.gen_settings_autotag_default)) {
+            val next = !on
+            edits.value = edits.value.copy(autotagEnabled = next.takeIf { it != stored.enabled })
+        }
+        val target = view.instances.firstOrNull { it.name == instance }
+        ValueRow(
+            stringResource(R.string.gen_settings_autotag_target),
+            "${target?.display?.takeIf(String::isNotBlank) ?: instance} ($model)",
+        ) { picking = true }
+        if (target == null || model !in target.llms) {
+            val which = stringResource(R.string.gen_settings_autotag)
+            Footnote(stringResource(R.string.gen_settings_target_stranded, which), Tone.Warn)
+        }
+    }
+
+    if (picking) {
+        TargetPicker(
+            title = stringResource(R.string.gen_settings_autotag_target),
+            instances = view.instances,
+            instance = instance,
+            model = model,
+            onPick = { picked, llm ->
+                picking = false
+                val retargeted = picked != stored.instance || llm != stored.model
+                edits.value = edits.value.copy(
+                    autotagInstance = if (retargeted) picked else null,
+                    autotagModel = if (retargeted) llm else null,
                 )
             },
             onDismiss = { picking = false },
@@ -390,6 +442,9 @@ internal data class Edits(
     val enhanceEnabled: Boolean? = null,
     val enhanceInstance: String? = null,
     val enhanceModel: String? = null,
+    val autotagEnabled: Boolean? = null,
+    val autotagInstance: String? = null,
+    val autotagModel: String? = null,
     /** model → whether the composer offers it a negative prompt. */
     val negative: Map<String, Boolean> = emptyMap(),
 ) {
@@ -398,14 +453,18 @@ internal data class Edits(
 
 /** The edits with anything the fleet no longer hosts dropped — a stranded edit would refuse every save. */
 internal fun Edits.pruned(view: GenOverview): Edits {
-    // The target is one pair, so a stranded half strands the pair: both edits go together.
-    val hosted = view.instances.firstOrNull { it.name == (enhanceInstance ?: view.enhance.instance) }
-    val stranded = hosted == null || (enhanceModel ?: view.enhance.model) !in hosted.llms
+    // Each target is one pair, so a stranded half strands the pair: both edits go together.
+    val enhanceHosted = view.instances.firstOrNull { it.name == (enhanceInstance ?: view.enhance.instance) }
+    val enhanceStranded = enhanceHosted == null || (enhanceModel ?: view.enhance.model) !in enhanceHosted.llms
+    val autotagHosted = view.instances.firstOrNull { it.name == (autotagInstance ?: view.autotag.instance) }
+    val autotagStranded = autotagHosted == null || (autotagModel ?: view.autotag.model) !in autotagHosted.llms
     return copy(
         purposes = purposes.filterValues { it.isBlank() || it in view.models },
         negative = negative.filterKeys { it in view.models },
-        enhanceInstance = enhanceInstance?.takeUnless { stranded },
-        enhanceModel = enhanceModel?.takeUnless { stranded },
+        enhanceInstance = enhanceInstance?.takeUnless { enhanceStranded },
+        enhanceModel = enhanceModel?.takeUnless { enhanceStranded },
+        autotagInstance = autotagInstance?.takeUnless { autotagStranded },
+        autotagModel = autotagModel?.takeUnless { autotagStranded },
     )
 }
 
@@ -497,10 +556,20 @@ internal fun patchFor(view: GenOverview, edits: Edits): JsonObject {
         }
     }
 
+    val autotagRetargeted = edits.autotagInstance != null || edits.autotagModel != null
+    val autotag = buildJsonObject {
+        edits.autotagEnabled?.let { put("enabled", JsonPrimitive(it)) }
+        if (autotagRetargeted) {
+            put("instance", JsonPrimitive(edits.autotagInstance ?: view.autotag.instance))
+            put("model", JsonPrimitive(edits.autotagModel ?: view.autotag.model))
+        }
+    }
+
     return buildJsonObject {
         if (purposes.isNotEmpty()) put("purposes", purposes)
         if (negative.isNotEmpty()) put("negative", negative)
         if (enhance.isNotEmpty()) put("enhance", enhance)
+        if (autotag.isNotEmpty()) put("autotag", autotag)
     }
 }
 

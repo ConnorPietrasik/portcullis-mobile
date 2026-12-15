@@ -32,6 +32,7 @@ import kotlinx.serialization.SerialName
  * @param mime
  * @param propertySize
  * @param part
+ * @param thumb
  */
 @Serializable
 
@@ -47,7 +48,10 @@ data class GenCondPart (
     val propertySize: kotlin.Int,
 
     @SerialName(value = "part")
-    val part: kotlin.String
+    val part: kotlin.String,
+
+    @SerialName(value = "thumb")
+    val thumb: kotlin.String? = null
 
 ) {
 

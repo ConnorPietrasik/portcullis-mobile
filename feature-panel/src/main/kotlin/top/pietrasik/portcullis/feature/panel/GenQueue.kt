@@ -2,14 +2,17 @@ package top.pietrasik.portcullis.feature.panel
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,9 +30,10 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Slab
-import top.pietrasik.portcullis.feature.panel.models.GenArtifact
+import top.pietrasik.portcullis.feature.panel.models.GenAutotag
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
+import top.pietrasik.portcullis.feature.panel.models.GenMedia
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import java.math.BigDecimal
 
@@ -46,6 +50,7 @@ internal fun QueueSection(
 ) {
     var filter by rememberSaveable { mutableStateOf(GenFilter.All) }
     var reach by rememberSaveable { mutableStateOf(Reach.Day) }
+    var curating by rememberSaveable { mutableStateOf<String?>(null) }
     val since = remember(reach) { reach.cutoff() }
 
     val page = polled(api, open, filter to since to limit) { genJobs(filter, since, limit) }
@@ -69,7 +74,9 @@ internal fun QueueSection(
                         ),
                     )
                 } else {
-                    body.jobs.forEach { JobRow(it, progressOf[it.id], api, images) }
+                    body.jobs.forEach { job ->
+                        JobRow(job, progressOf[job.id], api, images) { curating = job.id }
+                    }
                     if (body.next != null) Footnote(stringResource(R.string.gen_capped))
                 }
                 reach.wider()?.let { wider ->
@@ -77,6 +84,23 @@ internal fun QueueSection(
                         reach = wider
                     }
                 }
+            }
+        }
+
+        // The card being curated is read back out of the page rather than held here, so an edit lands
+        // on the screen through the same body the poll writes and the row behind the sheet agrees.
+        curating?.let { id ->
+            page.value.body?.jobs?.firstOrNull { it.id == id }?.let { job ->
+                CurationSheet(
+                    job = job,
+                    vocab = overview?.tags.orEmpty(),
+                    target = overview?.autotagTarget,
+                    api = api,
+                    // The page is read again when the edit lands: the poll may have moved it since the
+                    // sheet was raised, and an edit applied to a stale body would undo that tick.
+                    onEdited = { edited -> page.value.body?.let { page.adopt(it.marked(id, edited)) } },
+                    onDismiss = { curating = null },
+                )
             }
         }
     }
@@ -118,12 +142,15 @@ private fun FilterRow(counts: GenCounts?, filter: GenFilter, onFilter: (GenFilte
     }
 }
 
-/** One job: what was asked for, where it got to, and what came of it. */
+/** One job: what was asked for, where it got to, what came of it, and how it is filed. */
 @Composable
-private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images: ImageLoader) {
+private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images: ImageLoader, onOpen: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val live = job.state.live
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        modifier = Modifier.clickable(interactionSource = null, indication = ripple()) { onOpen() },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         job.artifact?.Thumb(api, images)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Row(
@@ -137,6 +164,9 @@ private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images
                     style = MaterialTheme.typography.bodySmall,
                     color = job.state.tone()?.color() ?: muted,
                 )
+                Spacer(Modifier.weight(1f))
+                // The pin, which is the one mark that says a picture outlives the GC.
+                if (job.saved == true) Text(STAR, style = MaterialTheme.typography.bodySmall)
             }
             // The prompt is the server's clipped one and the negative is the same request's second
             // half. The enhanced rewrite is not on the card at all.
@@ -156,6 +186,8 @@ private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images
                 listOfNotNull(job.model, job.slot, moved?.let { stringResource(R.string.gen_ago, it) })
                     .joinToString(" · "),
             )
+            TagChips(job)
+            Pass(job)
             progress?.let { percent ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -171,12 +203,44 @@ private fun JobRow(job: GenJobCard, progress: BigDecimal?, api: PanelApi, images
 }
 
 /**
+ * A job's tags, the ones a pass contributed marked — the mark is the record's own `autotag.added`,
+ * so a hand-typed name and a selected one never look the same by accident.
+ */
+@Composable
+private fun TagChips(job: GenJobCard) {
+    val tags = job.tags.orEmpty()
+    if (tags.isEmpty()) return
+    val added = autoTags(tags, job.autotag?.added)
+    tags.chunked(TagsPerRow).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            row.forEach { tag -> Chip(if (tag in added) "$AUTO_MARK $tag" else tag) }
+        }
+    }
+}
+
+/**
+ * The auto-tag pass, which is curation rather than run state: the record keeps its terminal state and
+ * the block says where the pass got to. Only the two things worth a line are drawn — a pass in
+ * flight, and a failure, which is terminal and has to be re-marked to retry.
+ */
+@Composable
+private fun Pass(job: GenJobCard) {
+    when (val pass = job.autotag?.state) {
+        GenAutotag.State.pending -> Footnote(stringResource(R.string.gen_tagging_soon))
+        GenAutotag.State.running -> Footnote(stringResource(R.string.gen_tagging))
+        GenAutotag.State.failed ->
+            job.autotag?.error?.takeIf(String::isNotBlank)?.let { Footnote(it, Tone.Crit) }
+        else -> Unit
+    }
+}
+
+/**
  * The thumb rather than the artifact: a 640px webp where the file is whatever the model wrote, on a
  * metered link. A job whose thumb never wrote shows nothing rather than pulling the whole picture
  * down to shrink it.
  */
 @Composable
-private fun GenArtifact.Thumb(api: PanelApi, images: ImageLoader) {
+private fun GenMedia.Thumb(api: PanelApi, images: ImageLoader) {
     val path = thumb ?: return
     AsyncImage(
         model = api.mediaUrl(path),
@@ -209,3 +273,4 @@ private val GenJobCard.State.live: Boolean get() = this in InFlight
 private fun GenJobCard.State.tone(): Tone? = if (this == GenJobCard.State.failed) Tone.Crit else null
 
 private const val FiltersPerRow = 3
+private const val STAR = "★"

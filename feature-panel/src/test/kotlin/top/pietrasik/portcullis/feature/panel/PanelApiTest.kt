@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
+import top.pietrasik.portcullis.feature.panel.models.GenActiveJob
+import top.pietrasik.portcullis.feature.panel.models.GenAutotag
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
@@ -193,9 +195,12 @@ class PanelApiTest {
 
         val inFlight = api.gen().first().body!!.active.single()
 
-        assertEquals(GenJob.State.running, inFlight.state)
+        assertEquals(GenActiveJob.State.running, inFlight.state)
         assertEquals(BigDecimal("62.5"), inFlight.progress)
         assertEquals("job-000123", inFlight.id)
+        // The estimate is derived and rides these rows only, so an image — nothing to stand a rate
+        // on — answers with none rather than a zero.
+        assertNull(inFlight.etaS)
     }
 
     // The two revalidating routes share the held map, and a filter is a different question from the
@@ -374,9 +379,7 @@ class PanelApiTest {
     // the keys it means to change.
     @Test
     fun `the settings PATCH goes to its own route with only what changed`() = runTest {
-        answer(
-            """{"settings":{"purposes":{"image":"NoctQ-V4"},"enhance":{"enabled":true,"prompts":{},"instance":"gpu-writer","model":"Writer"},"negative":{},"gc_days":14}}""",
-        )
+        answer(fixture("gen-settings-saved"))
 
         val patch = buildJsonObject { put("purposes", buildJsonObject { put("image", JsonPrimitive("NoctQ-V4")) }) }
         val saved = api.patchGenSettings(patch)
@@ -391,7 +394,7 @@ class PanelApiTest {
     // A null in the body is the merge's way of deleting a key.
     @Test
     fun `a patch deletes a key with a null`() = runTest {
-        answer("""{"settings":{"purposes":{},"enhance":{"enabled":true,"prompts":{},"instance":"gpu-writer","model":"Writer"},"negative":{},"gc_days":14}}""")
+        answer(fixture("gen-settings-saved"))
 
         api.patchGenSettings(buildJsonObject { put("purposes", buildJsonObject { put("video", JsonNull) }) })
 
@@ -434,6 +437,62 @@ class PanelApiTest {
         )
         assertEquals("job-000124", queued.body?.id)
         assertEquals(GenJob.State.queued, queued.body?.state)
+    }
+
+    // The three curation batches, each carrying the single id the sheet curates.
+    @Test
+    fun `the curation batches post to their own routes`() = runTest {
+        repeat(4) { answer(fixture("gen-curated")) }
+
+        // Pinning names nothing: `saved` is the route's own default and a field holding its default is
+        // left off the body. Unpinning is the departure, so it rides.
+        posts("/api/gen/jobs/save", """{"ids":["job-000121"]}""") {
+            api.saveGenJobs(listOf("job-000121"), true)
+        }
+        posts("/api/gen/jobs/save", """{"ids":["job-000121"],"saved":false}""") {
+            api.saveGenJobs(listOf("job-000121"), false)
+        }
+        posts("/api/gen/jobs/tags", """{"ids":["job-000121"],"add":["fox"],"remove":[]}""") {
+            api.tagGenJobs(listOf("job-000121"), listOf("fox"), emptyList())
+        }
+        posts("/api/gen/jobs/autotag", """{"ids":["job-000121"]}""") {
+            api.autotagGenJobs(listOf("job-000121"))
+        }
+    }
+
+    // Each answer carries the mark the record now has, which is what lets the card re-render without
+    // a second read of the page.
+    @Test
+    fun `a curation answer carries the mark the record now has`() = runTest {
+        answer(fixture("gen-curated"))
+        answer(fixture("gen-curated"))
+        answer(fixture("gen-curated"))
+
+        assertTrue(api.saveGenJobs(listOf("job-000121"), true).body!!.results.single().saved!!)
+        assertEquals(
+            listOf("fox", "snow"),
+            api.tagGenJobs(listOf("job-000121"), listOf("fox"), emptyList()).body!!.results.single().tags,
+        )
+        assertEquals(
+            GenAutotag.State.pending,
+            api.autotagGenJobs(listOf("job-000121")).body!!.results.single().autotag?.state,
+        )
+    }
+
+    // A batch answers per id, so a job the route refuses comes back inside a 200 with its own words
+    // rather than as a failure of the call.
+    @Test
+    fun `a job a batch refuses comes back with its own words`() = runTest {
+        answer(
+            """{"results":[{"id":"job-9","ok":false,"error":"autotag: 'Krea2' is a video model"}]}""",
+        )
+
+        val marked = api.autotagGenJobs(listOf("job-9"))
+
+        assertNull(marked.failure)
+        val one = marked.body!!.results.single()
+        assertFalse(one.ok)
+        assertEquals("autotag: 'Krea2' is a video model", one.error)
     }
 
     // A refusal at create is the server's own words about the frame, and they are worth showing

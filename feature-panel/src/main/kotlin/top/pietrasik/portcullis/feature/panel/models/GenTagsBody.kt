@@ -28,26 +28,22 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * @param url
- * @param mime
- * @param propertySize
- * @param thumb
+ * @param ids
+ * @param add
+ * @param remove
  */
 @Serializable
 
-data class GenArtifact (
+data class GenTagsBody (
 
-    @SerialName(value = "url")
-    val url: kotlin.String,
+    @SerialName(value = "ids")
+    val ids: kotlin.collections.List<kotlin.String>? = null,
 
-    @SerialName(value = "mime")
-    val mime: kotlin.String,
+    @SerialName(value = "add")
+    val add: kotlin.collections.List<kotlin.String>? = null,
 
-    @SerialName(value = "size")
-    val propertySize: kotlin.Int,
-
-    @SerialName(value = "thumb")
-    val thumb: kotlin.String? = null
+    @SerialName(value = "remove")
+    val remove: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

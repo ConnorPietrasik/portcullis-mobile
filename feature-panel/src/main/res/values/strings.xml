@@ -117,6 +117,20 @@
     <string name="gen_ago">%1$s ago</string>
     <string name="gen_capped">Only the newest are shown.</string>
 
+    <string name="gen_tagging">tagging…</string>
+    <string name="gen_tagging_soon">tagging soon…</string>
+
+    <string name="gen_curate_keep">keep</string>
+    <string name="gen_curate_tags">tags</string>
+    <string name="gen_curate_no_tags">No tags.</string>
+    <string name="gen_curate_add">add a tag</string>
+    <string name="gen_curate_add_tag">add</string>
+    <string name="gen_curate_gate">create refuses that name — letters, digits and hyphens, at most 32.</string>
+    <string name="gen_curate_tag_now">tag now</string>
+    <string name="gen_curate_tag_again">tag again</string>
+    <string name="gen_curate_tag_no_picture">Auto-tagging reads a finished picture, which this job does not have.</string>
+    <string name="gen_autotag_no_target">The auto-tag target is misconfigured.</string>
+
     <string name="gen_compose">Compose</string>
     <string name="gen_compose_model">model</string>
     <string name="gen_compose_prompt">prompt</string>
@@ -128,11 +142,17 @@
     <string name="gen_compose_seconds">seconds</string>
     <string name="gen_compose_seconds_gate">create refuses that length — a positive number of seconds.</string>
     <string name="gen_compose_seed">seed</string>
+    <string name="gen_compose_seed_random">random seed (tap to change)</string>
+    <string name="gen_compose_seed_set">seed %1$s (tap to change)</string>
     <string name="gen_compose_seed_gate">create refuses that seed — a whole number, -1 or more.</string>
     <string name="gen_compose_seed_hint">-1 draws a fresh seed each run.</string>
     <string name="gen_compose_enhance">enhance</string>
     <string name="gen_compose_enhance_none">No %2$s prompt is set for %1$s, so it renders as typed.</string>
     <string name="gen_compose_variant">prompt set</string>
+    <string name="gen_compose_tags">tags</string>
+    <string name="gen_compose_tags_gate">create refuses that — letters, digits and hyphens, at most 32.</string>
+    <string name="gen_compose_autotag">auto-tag</string>
+    <string name="gen_compose_keep">keep</string>
     <string name="gen_compose_queue">queue</string>
     <string name="gen_compose_queueing">queueing…</string>
     <string name="gen_compose_queued">Queued %1$s.</string>
@@ -156,7 +176,11 @@
     <string name="gen_settings_enhance_default">enhance by default</string>
     <string name="gen_settings_enhance_target">enhance on</string>
     <string name="gen_settings_instance">instance</string>
-    <string name="gen_settings_target_stranded">The enhance target no longer answers — pick a new one before saving.</string>
+    <string name="gen_settings_target_stranded">The %1$s target no longer answers — pick a new one before saving.</string>
+
+    <string name="gen_settings_autotag">Auto-tag</string>
+    <string name="gen_settings_autotag_default">auto-tag by default</string>
+    <string name="gen_settings_autotag_target">auto-tag on</string>
 
     <string name="gen_settings_queue">Queue</string>
     <string name="gen_settings_listed">list at once</string>

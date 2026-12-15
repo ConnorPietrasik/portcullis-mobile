@@ -28,36 +28,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * The settings' enhance target resolved against the current fleet.
- *
- * @param instance
- * @param model
- * @param running
- * @param ip
- * @param ok
- * @param reason
+ * @param results
  */
 @Serializable
 
-data class GenEnhanceTarget (
+data class GenTaggedResults (
 
-    @SerialName(value = "instance")
-    val instance: kotlin.String,
-
-    @SerialName(value = "model")
-    val model: kotlin.String,
-
-    @SerialName(value = "running")
-    val running: kotlin.Boolean,
-
-    @SerialName(value = "ip")
-    val ip: kotlin.String,
-
-    @SerialName(value = "ok")
-    val ok: kotlin.Boolean,
-
-    @SerialName(value = "reason")
-    val reason: kotlin.String
+    @SerialName(value = "results")
+    val results: kotlin.collections.List<GenTaggedResult>
 
 ) {
 

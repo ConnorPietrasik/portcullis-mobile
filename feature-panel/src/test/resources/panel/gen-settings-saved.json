@@ -1,0 +1,9 @@
+{
+  "settings": {
+    "purposes": {"image": "NoctQ-V4"},
+    "enhance": {"enabled": true, "prompts": {}, "instance": "gpu-writer", "model": "Writer"},
+    "autotag": {"enabled": false, "instance": "gpu-writer", "model": "Writer"},
+    "negative": {},
+    "gc_days": 14
+  }
+}

@@ -53,6 +53,17 @@ class GenSettingsTest {
         )
     }
 
+    // The post-pass is the enhancer's shape exactly: a toggle, and a target that goes whole.
+    @Test
+    fun `the auto-tag step patches the keys it changed`() {
+        assertEquals("""{"autotag":{"enabled":true}}""", wire(patchFor(view, Edits(autotagEnabled = true))))
+        // Whichever half moved carries the pair, the other half filled from what the server holds.
+        assertEquals(
+            """{"autotag":{"instance":"gpu-gentp1","model":"Writer"}}""",
+            wire(patchFor(view, Edits(autotagInstance = "gpu-gentp1"))),
+        )
+    }
+
     // Neither is settable here, and a merge leaves a key the body never sends alone.
     @Test
     fun `the prompts and the artifact age are never sent`() {
@@ -123,6 +134,14 @@ class GenSettingsTest {
         assertNull(pruned.enhanceInstance)
         assertNull(pruned.enhanceModel)
         assertEquals(edit, edit.pruned(view))
+
+        // The post-pass's target is the same pair under the same rule, and pruning one leaves the
+        // other's edit standing.
+        val marking = Edits(autotagInstance = "gpu-writer", autotagModel = "Writer")
+        val prunedMark = marking.pruned(gone)
+        assertNull(prunedMark.autotagInstance)
+        assertNull(prunedMark.autotagModel)
+        assertEquals(marking, marking.pruned(view))
     }
 
     @Test

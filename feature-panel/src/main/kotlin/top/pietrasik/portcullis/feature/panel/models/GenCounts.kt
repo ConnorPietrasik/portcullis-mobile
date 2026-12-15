@@ -34,6 +34,8 @@ import kotlinx.serialization.SerialName
  * @param video
  * @param edit
  * @param failed
+ * @param saved
+ * @param savedBytes
  */
 @Serializable
 
@@ -55,7 +57,13 @@ data class GenCounts (
     val edit: kotlin.Int,
 
     @SerialName(value = "failed")
-    val failed: kotlin.Int
+    val failed: kotlin.Int,
+
+    @SerialName(value = "saved")
+    val saved: kotlin.Int,
+
+    @SerialName(value = "saved_bytes")
+    val savedBytes: kotlin.Int
 
 ) {
 

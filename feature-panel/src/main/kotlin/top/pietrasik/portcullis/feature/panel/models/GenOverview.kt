@@ -33,14 +33,17 @@ import kotlinx.serialization.SerialName
  * @param slots
  * @param instances
  * @param enhanceTarget
+ * @param autotagTarget
  * @param active
  * @param counts
  * @param models
  * @param rowModel
  * @param purposes
  * @param enhance
+ * @param autotag
  * @param negative
  * @param gcDays
+ * @param tags
  */
 @Serializable
 
@@ -53,10 +56,13 @@ data class GenOverview (
     val instances: kotlin.collections.List<GenInstance>,
 
     @SerialName(value = "enhance_target")
-    val enhanceTarget: GenEnhanceTarget,
+    val enhanceTarget: GenTarget,
+
+    @SerialName(value = "autotag_target")
+    val autotagTarget: GenTarget,
 
     @SerialName(value = "active")
-    val active: kotlin.collections.List<GenJob>,
+    val active: kotlin.collections.List<GenActiveJob>,
 
     @SerialName(value = "counts")
     val counts: GenCounts,
@@ -73,11 +79,17 @@ data class GenOverview (
     @SerialName(value = "enhance")
     val enhance: GenEnhance,
 
+    @SerialName(value = "autotag")
+    val autotag: GenAutotagSettings,
+
     @SerialName(value = "negative")
     val negative: kotlin.collections.Map<kotlin.String, kotlin.Boolean>,
 
     @SerialName(value = "gc_days")
-    val gcDays: kotlin.Int
+    val gcDays: kotlin.Int,
+
+    @SerialName(value = "tags")
+    val tags: kotlin.collections.Map<kotlin.String, kotlin.Int>
 
 ) {
 
