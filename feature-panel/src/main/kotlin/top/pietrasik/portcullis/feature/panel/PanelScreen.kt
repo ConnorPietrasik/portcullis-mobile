@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -527,11 +528,24 @@ internal fun Option(text: String, chosen: Boolean, enabled: Boolean = true, onCl
     }
 }
 
-/** The row every slab is headed by. */
+/**
+ * The row every slab is headed by, and the fold's way in when [onClick] is given.
+ *
+ * The title is the target rather than the slab's, because a body full of controls turns every tap
+ * that misses one into a collapse.
+ */
 @Composable
-internal fun Header(title: String, open: Boolean) {
+internal fun Header(title: String, open: Boolean, onClick: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick == null) {
+                    Modifier
+                } else {
+                    Modifier.clickable(interactionSource = null, indication = ripple()) { onClick() }
+                },
+            ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

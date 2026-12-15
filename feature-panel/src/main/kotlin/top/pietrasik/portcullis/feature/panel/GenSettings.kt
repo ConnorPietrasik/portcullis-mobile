@@ -54,7 +54,7 @@ import kotlinx.serialization.json.buildJsonObject
  * target's pickers have to offer.
  */
 @Composable
-fun GenSettingsScreen(api: PanelApi, listed: QueueLimit, onSessionGone: () -> Unit) {
+fun GenSettingsScreen(api: PanelApi, listed: PageLimit, onSessionGone: () -> Unit) {
     ScaffoldScreen(
         title = stringResource(R.string.gen_settings),
         scrollable = true,
@@ -251,18 +251,18 @@ private fun Negative(view: GenOverview, edits: MutableState<Edits>) {
     }
 }
 
-/** How much of the queue this phone lists at once — the one setting that is the phone's own. */
+/** How much of the history this phone lists at once — the one setting that is the phone's own. */
 @Composable
-private fun Listed(listed: QueueLimit) {
+private fun Listed(listed: PageLimit) {
     Slab(Modifier.fillMaxWidth()) {
-        Heading(R.string.gen_settings_queue)
+        Heading(R.string.gen_settings_gallery)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Footnote(stringResource(R.string.gen_settings_listed), modifier = Modifier.weight(1f))
-            QueueRungs.forEach { count ->
+            PageRungs.forEach { count ->
                 Option(count.toString(), count == listed.limit.value) { listed.choose(count) }
             }
         }

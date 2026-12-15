@@ -42,6 +42,7 @@ import top.pietrasik.portcullis.feature.panel.models.Procs
 import top.pietrasik.portcullis.feature.panel.models.StackServices
 import top.pietrasik.portcullis.feature.panel.models.UpdatePreview
 import top.pietrasik.portcullis.feature.panel.models.UpdateReport
+import java.net.URLEncoder
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
@@ -125,19 +126,27 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         poll(intervalMillis, cached<GenOverview>("gen")) { send("gen", GenOverview.serializer(), revalidate = true) }
 
     /**
-     * The job history, newest first, through [filter] and a recency window.
+     * One window of the job history, newest first, through [filter], a recency window, a page of the
+     * walk backwards and a search.
      *
-     * [since] is an instant in epoch seconds and 0 for no window. It is part of the cache key,
-     * so each question keeps its own body and its own etag.
+     * [since] is an instant in epoch seconds and 0 for no window; [cursor] is the previous page's
+     * `next` and 0 for the newest page; [q] is the route's own query language, where a bare word is a
+     * tag and quotes reach the record's text. All of it is part of the cache key, so each question
+     * keeps its own body and its own etag, and a page read again costs headers rather than bytes.
      */
     fun genJobs(
         filter: GenFilter,
         since: Long,
         limit: Int = JOB_PAGE,
+        cursor: Int = 0,
+        q: String = "",
         intervalMillis: Long = GEN_MS,
     ): Flow<Poll<GenPage>> {
         val window = since.takeIf { it > 0 }?.let { "&since=$it" }.orEmpty()
-        val key = "gen/jobs?limit=$limit&filter=${filter.slug}$window"
+        val page = cursor.takeIf { it > 0 }?.let { "&cursor=$it" }.orEmpty()
+        // Both default on the route, so the newest page and an empty search stay the key they were.
+        val search = q.takeIf(String::isNotBlank)?.let { "&q=${escape(it)}" }.orEmpty()
+        val key = "gen/jobs?limit=$limit&filter=${filter.slug}$window$page$search"
         return poll(intervalMillis, cached<GenPage>(key)) { send(key, GenPage.serializer(), revalidate = true) }
     }
 
@@ -293,12 +302,12 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         const val PREVIEW_MS = 30_000L
         const val STACK_SERVICES_MS = 60_000L
 
-        /** The job window: the route's own default. A phone scrolls, so it takes more than a screenful. */
+        /** How many records one window of the history carries. A phone scrolls, so it takes more than a screenful. */
         const val JOB_PAGE = 50
 
         /**
          * A screen that reads the fleet to offer its pickers — settings, the composer — is not on the
-         * queue's five seconds: the fleet moves when the stack is deployed.
+         * gallery's five seconds: the fleet moves when the stack is deployed.
          */
         const val FLEET_MS = 60_000L
 
@@ -331,5 +340,11 @@ enum class GenFilter {
         Saved -> counts.saved
     }
 }
+
+/**
+ * A search escaped for a query string: the query language's own characters — `"`, `|`, `&`, `(`, `)`
+ * and the spaces between terms — are the ones a query string cannot carry raw.
+ */
+private fun escape(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
 
 private val JSON = "application/json".toMediaType()

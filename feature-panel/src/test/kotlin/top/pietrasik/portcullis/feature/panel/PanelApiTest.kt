@@ -154,6 +154,40 @@ class PanelApiTest {
         assertNull(revisited.last().failure)
     }
 
+    // A page of the walk is part of the question too: the newest page keeps its own entry, so
+    // stepping back up onto it revalidates rather than downloading it a second time. No page but the
+    // newest sends nothing at all, which is what the route reads as the start of the history.
+    @Test
+    fun `a page of the walk goes on the wire and keys its own entry`() = runTest {
+        answer(fixture("gen-jobs"), etag = "\"newest\"")
+        answer(fixture("gen-jobs"), etag = "\"older\"")
+        answer("", code = 304)
+
+        api.genJobs(GenFilter.All, 0).first()
+        api.genJobs(GenFilter.All, 0, cursor = 121).first()
+        val revisited = api.genJobs(GenFilter.All, 0).take(2).toList()
+
+        assertEquals("/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=all", server.takeRequest().target)
+        assertEquals("/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=all&cursor=121", server.takeRequest().target)
+        assertEquals("\"newest\"", server.takeRequest().headers["If-None-Match"])
+        assertEquals(revisited.first().body, revisited.last().body)
+        assertNull(revisited.last().failure)
+    }
+
+    // The query language's own characters are the ones a query string cannot carry raw, and a search
+    // that arrives mangled is a 400 naming the position rather than a page of the wrong pictures.
+    @Test
+    fun `a search goes on the wire escaped`() = runTest {
+        serve("gen-jobs")
+
+        api.genJobs(GenFilter.All, 0, q = "\"a red fox\" | cat -night").first()
+
+        assertEquals(
+            "/api/gen/jobs?limit=${PanelApi.JOB_PAGE}&filter=all&q=%22a%20red%20fox%22%20%7C%20cat%20-night",
+            server.takeRequest().target,
+        )
+    }
+
     // The card projection is what the route answers with: no params, no progress, and the
     // enhanced rewrites gone.
     @Test
@@ -165,7 +199,7 @@ class PanelApiTest {
         assertNull(cards.first().params)
         assertNull(cards.first().enhancedPrompt)
         // The card carries no progress, so a render's ticks leave the page's etag standing — which
-        // is what makes the overview the queue's only source of the percentage.
+        // is what makes the overview the gallery's only source of the percentage.
         assertNull(cards.first().progress)
         assertEquals(GenJobCard.State.running, cards[0].state)
         assertEquals(GenJobCard.Kind.image, cards[0].kind)
@@ -173,13 +207,13 @@ class PanelApiTest {
         assertEquals("blurry, extra fingers", cards[1].negativePrompt)
         assertEquals(2097152, cards[2].artifact?.propertySize)
         assertEquals("/gen/job-000121-thumb.webp", cards[2].artifact?.thumb)
-        // A finished job's state is the one the row colours, and the reason is the server's.
+        // A finished job's state is the one the card colours, and the reason is the server's.
         assertEquals(GenJobCard.State.failed, cards[1].state)
         assertEquals("radiance refused the size", cards[1].error)
     }
 
     // A record names its files from the root while the API hangs off /api/, so a thumb resolved
-    // against the base's path would ask for /api/gen/… and 404 every picture in the queue.
+    // against the base's path would ask for /api/gen/… and 404 every picture in the gallery.
     @Test
     fun `a stored file resolves on the panel's host and not under the api`() {
         val panel = PanelApi(ApiClient(OkHttpClient.Builder().build()), "https://panel.test/api/".toHttpUrl())
@@ -188,7 +222,7 @@ class PanelApiTest {
     }
 
     // The other half of the same decision: the in-flight record is full, so the percentage the
-    // queue draws is here and nowhere on the page.
+    // cards draw is here and nowhere on the page.
     @Test
     fun `the in-flight set carries the percentage the card does not`() = runTest {
         serve("gen")
@@ -509,7 +543,7 @@ class PanelApiTest {
 
     // The page is the phone's own choice, so it goes out on the wire and keys its own entry.
     @Test
-    fun `the queue asks for the page the phone chose`() = runTest {
+    fun `the gallery asks for the page the phone chose`() = runTest {
         serve("gen-jobs")
 
         api.genJobs(GenFilter.All, 0, limit = 100).first()

@@ -14,29 +14,29 @@ import kotlinx.coroutines.launch
 private val Context.genStore by preferencesDataStore(name = "gen")
 
 /** The rungs the settings offer, inside the 200 the route clamps a page at. */
-internal val QueueRungs = listOf(25, 50, 100, 200)
+internal val PageRungs = listOf(25, 50, 100, 200)
 
 /**
- * How many jobs the queue lists at once, on disk.
+ * How many records the gallery lists at once, on disk.
  *
- * The filter and the recency window are not remembered: those are questions asked of the moment,
- * while this is a standing choice about how much of the answer to fetch over a metered link.
+ * The filter, the search and the recency window are not remembered: those are questions asked of the
+ * moment, while this is a standing choice about how much of the answer to fetch over a metered link.
  *
  * The gen feature's own store rather than a `:core-*` one, so lifting the feature into a standalone
  * APK takes its settings with it.
  */
-class QueueLimit(context: Context) {
+class PageLimit(context: Context) {
 
     private val store = context.genStore
 
     private val _ready = mutableStateOf(false)
 
-    /** False until the first snapshot is in, so the queue does not ask on the default first. */
+    /** False until the first snapshot is in, so the gallery does not ask on the default first. */
     val ready: State<Boolean> = _ready
 
     private val _limit = mutableStateOf(PanelApi.JOB_PAGE)
 
-    /** How many jobs the queue asks for. */
+    /** How many records a window of the history asks for. */
     val limit: State<Int> = _limit
 
     /** Nothing cancels this scope: a choice is worth keeping when it is made, not only while a screen is up. */
@@ -59,6 +59,6 @@ class QueueLimit(context: Context) {
     }
 
     private companion object {
-        const val LIMIT = "queue.limit"
+        const val LIMIT = "gallery.page"
     }
 }

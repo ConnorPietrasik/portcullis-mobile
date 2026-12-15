@@ -29,7 +29,7 @@ import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
 
 /**
- * The gen sub-app: the slots that could take a job, and the queue of the jobs it has taken.
+ * The gen sub-app: the slots that could take a job, and the gallery of the jobs they have taken.
  *
  * Its own screen rather than a third tab on [PanelScreen] — the panel's tabs read the machine, and
  * this is the one part of panel-api where the phone queues work instead of looking at it.
@@ -39,7 +39,7 @@ fun GenScreen(
     api: PanelApi,
     images: ImageLoader,
     folds: Folds,
-    listed: QueueLimit,
+    listed: PageLimit,
     onOpenCompose: () -> Unit,
     onOpenSettings: () -> Unit,
     onSessionGone: () -> Unit,
@@ -66,17 +66,17 @@ fun GenScreen(
         },
     ) {
         var slotsOpen by rememberFold(folds, "gen.slots", true)
-        var queueOpen by rememberFold(folds, "gen.queue", true)
+        var galleryOpen by rememberFold(folds, "gen.gallery", true)
 
-        // Both sections read the overview: the slots are its slots, and the queue's tabs take their
-        // counts from it. So one poll serves both, and a screen with the two folds shut spends
-        // nothing on the metered link.
-        val overview = polled(api, slotsOpen || queueOpen) { gen() }
+        // Both sections read the overview: the slots are its slots, and the gallery's tabs take their
+        // counts and its vocabulary from it. So one poll serves both, and a screen with the two folds
+        // shut spends nothing on the metered link.
+        val overview = polled(api, slotsOpen || galleryOpen) { gen() }
         RefusalEffect(overview.value.failure, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
-        QueueSection(api, images, overview.value.body, listed.limit.value, queueOpen, onSessionGone) {
-            queueOpen = !queueOpen
+        GallerySection(api, images, overview.value.body, listed.limit.value, galleryOpen, onSessionGone) {
+            galleryOpen = !galleryOpen
         }
     }
 }
@@ -93,7 +93,7 @@ private fun Slots(overview: Poll<GenOverview>, open: Boolean, onToggle: () -> Un
     }
 }
 
-/** What the queue is doing, in the two counts that are not a healthy zero. */
+/** What the history is doing, in the two counts that are not a healthy zero. */
 @Composable
 private fun Tally(counts: GenCounts) {
     val inFlight = counts.active.takeIf { it > 0 }

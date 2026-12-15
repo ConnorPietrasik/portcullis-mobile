@@ -106,16 +106,21 @@
     <string name="gen_in_flight">in flight</string>
     <string name="gen_failed">failed</string>
 
-    <string name="gen_queue">Queue</string>
+    <string name="gen_gallery">Gallery</string>
     <string name="gen_no_jobs">Nothing has been queued.</string>
-    <string name="gen_no_match">Nothing matches this filter.</string>
+    <string name="gen_no_match">Nothing matches.</string>
+    <string name="gen_no_match_search">Nothing matches that. A bare word is a tag, so "word" in quotes is the one that reaches the prompts.</string>
+    <string name="gen_search">search</string>
+    <string name="gen_older">show older</string>
+    <string name="gen_newer">show newer</string>
+    <string name="gen_rendering">rendering…</string>
+    <string name="gen_nothing">nothing rendered</string>
     <string name="gen_widen">show %1$s</string>
     <string name="gen_label_day">the last day</string>
     <string name="gen_label_week">the last week</string>
     <string name="gen_label_month">the last month</string>
     <string name="gen_label_all">the whole history</string>
     <string name="gen_ago">%1$s ago</string>
-    <string name="gen_capped">Only the newest are shown.</string>
 
     <string name="gen_tagging">tagging…</string>
     <string name="gen_tagging_soon">tagging soon…</string>
@@ -182,8 +187,8 @@
     <string name="gen_settings_autotag_default">auto-tag by default</string>
     <string name="gen_settings_autotag_target">auto-tag on</string>
 
-    <string name="gen_settings_queue">Queue</string>
-    <string name="gen_settings_listed">list at once</string>
+    <string name="gen_settings_gallery">Gallery</string>
+    <string name="gen_settings_listed">per page</string>
 
     <string name="gen_settings_save">save</string>
     <string name="gen_settings_saving">saving…</string>
