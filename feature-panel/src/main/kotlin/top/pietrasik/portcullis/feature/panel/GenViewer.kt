@@ -160,7 +160,7 @@ internal fun GenViewer(
             dismissButton = {
                 TextButton(onClick = { asking = false }) { Text(stringResource(R.string.panel_cancel)) }
             },
-            text = { Text(stringResource(R.string.gen_view_delete_ask, job.id.removePrefix("job-"))) },
+            text = { Text(stringResource(R.string.gen_view_delete_ask, job.number)) },
         )
     }
 }
@@ -173,7 +173,7 @@ private fun Head(job: GenJobCard, onClosed: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "#${job.id.removePrefix("job-")}",
+            "#${job.number}",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )

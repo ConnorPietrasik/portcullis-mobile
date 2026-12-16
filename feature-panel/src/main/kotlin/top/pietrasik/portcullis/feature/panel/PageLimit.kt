@@ -13,8 +13,11 @@ import kotlinx.coroutines.launch
 
 private val Context.genStore by preferencesDataStore(name = "gen")
 
-/** The rungs the settings offer, inside the 200 the route clamps a page at. */
-internal val PageRungs = listOf(25, 50, 100, 200)
+/**
+ * The pages the route serves. Outside them it clamps rather than refusing, so the settings gate the
+ * stored value to a page the gallery is given.
+ */
+internal val PageRange = 1..200
 
 /**
  * How many records the gallery lists at once, on disk.

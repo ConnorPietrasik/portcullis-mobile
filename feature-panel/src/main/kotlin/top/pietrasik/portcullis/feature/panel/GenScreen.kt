@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +45,11 @@ fun GenScreen(
     onOpenSettings: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
+    val scroll = rememberScrollState()
     ScaffoldScreen(
         title = stringResource(R.string.gen_title),
         scrollable = true,
+        scrollState = scroll,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
             IconButton(onClick = onOpenCompose) {
@@ -75,9 +78,16 @@ fun GenScreen(
         RefusalEffect(overview.value.failure, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
-        GallerySection(api, images, overview.value.body, listed.limit.value, galleryOpen, onSessionGone) {
-            galleryOpen = !galleryOpen
-        }
+        GallerySection(
+            api = api,
+            images = images,
+            overview = overview.value.body,
+            listed = listed.limit.value,
+            scroll = scroll,
+            open = galleryOpen,
+            onSessionGone = onSessionGone,
+            onToggle = { galleryOpen = !galleryOpen },
+        )
     }
 }
 

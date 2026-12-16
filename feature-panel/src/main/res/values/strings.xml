@@ -111,15 +111,16 @@
     <string name="gen_no_match">Nothing matches.</string>
     <string name="gen_no_match_search">Nothing matches that. A bare word is a tag, so "word" in quotes is the one that reaches the prompts.</string>
     <string name="gen_search">search</string>
-    <string name="gen_older">show older</string>
-    <string name="gen_newer">show newer</string>
+    <string name="gen_newer">← newer</string>
+    <string name="gen_older">older →</string>
+    <string name="gen_page">page %1$d</string>
+    <string name="gen_end">the end</string>
     <string name="gen_rendering">rendering…</string>
     <string name="gen_nothing">nothing rendered</string>
-    <string name="gen_widen">show %1$s</string>
-    <string name="gen_label_day">the last day</string>
-    <string name="gen_label_week">the last week</string>
-    <string name="gen_label_month">the last month</string>
-    <string name="gen_label_all">the whole history</string>
+    <string name="gen_label_day">24h</string>
+    <string name="gen_label_week">7d</string>
+    <string name="gen_label_month">30d</string>
+    <string name="gen_label_all">all time</string>
     <string name="gen_ago">%1$s ago</string>
 
     <string name="gen_view_tags">tags</string>
@@ -204,6 +205,7 @@
 
     <string name="gen_settings_gallery">Gallery</string>
     <string name="gen_settings_listed">per page</string>
+    <string name="gen_settings_listed_gate">a whole number of records, 1 to 200.</string>
 
     <string name="gen_settings_save">save</string>
     <string name="gen_settings_saving">saving…</string>

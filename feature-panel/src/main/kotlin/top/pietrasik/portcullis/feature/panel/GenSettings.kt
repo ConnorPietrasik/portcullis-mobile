@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,8 +23,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.ui.EmptyState
@@ -256,15 +263,38 @@ private fun Negative(view: GenOverview, edits: MutableState<Edits>) {
 private fun Listed(listed: PageLimit) {
     Slab(Modifier.fillMaxWidth()) {
         Heading(R.string.gen_settings_gallery)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Footnote(stringResource(R.string.gen_settings_listed), modifier = Modifier.weight(1f))
-            PageRungs.forEach { count ->
-                Option(count.toString(), count == listed.limit.value) { listed.choose(count) }
+        // Not saveable: the box opens on the page in effect, never on typing that was never committed.
+        var typed by remember { mutableStateOf(listed.limit.value.toString()) }
+        val count = typed.trim().toIntOrNull()
+        val focus = LocalFocusManager.current
+        val commit = {
+            val taken = count?.takeIf { it in PageRange }
+            if (taken != null) {
+                listed.choose(taken)
+                typed = taken.toString()
             }
+        }
+
+        // Committed when the field lets go — on the keyboard's done or on losing focus — rather
+        // than keystroke by keystroke: every page is a new question for the gallery, and a new
+        // question is a new request on a metered link.
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            label = { Text(stringResource(R.string.gen_settings_listed)) },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusEvent { if (!it.hasFocus) commit() },
+        )
+        if (typed.isNotBlank() && count !in PageRange) {
+            Footnote(stringResource(R.string.gen_settings_listed_gate), Tone.Crit)
         }
     }
 }

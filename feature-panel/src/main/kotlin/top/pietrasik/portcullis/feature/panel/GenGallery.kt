@@ -1,6 +1,7 @@
 package top.pietrasik.portcullis.feature.panel
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,8 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.LocalBodyTop
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.feature.panel.models.GenAutotag
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
@@ -45,6 +51,8 @@ import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
 import java.math.BigDecimal
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * The gallery: one page of `GET /gen/jobs` as cards, newest first, through a filter, a search and a
@@ -52,6 +60,9 @@ import java.math.BigDecimal
  *
  * A job and a picture are one thing here — the state, the pin and the tags are the picture's — so a
  * card carries both rather than the screen offering two ways to ask the same question.
+ *
+ * [scroll] is the screen's own scroll: a turn puts it back at the page controls rather than
+ * leaving it wherever the page that went away ended.
  */
 @Composable
 internal fun GallerySection(
@@ -59,6 +70,7 @@ internal fun GallerySection(
     images: ImageLoader,
     overview: GenOverview?,
     listed: Int,
+    scroll: ScrollState,
     open: Boolean,
     onSessionGone: () -> Unit,
     onToggle: () -> Unit,
@@ -79,17 +91,31 @@ internal fun GallerySection(
     val page = polled(api, open, asked) { genJobs(filter, since, listed, walk.cursor, query) }
     RefusalEffect(page.value.failure, onSessionGone)
 
+    // A turn empties the page and drags the scroll to the top with it: a stepped walk is
+    // remembered, and the row under the cards puts the scroll back once the new page has landed.
+    val bodyTop = LocalBodyTop.current
+    var anchor by remember { mutableIntStateOf(0) }
+    var stepped by remember(filter, reach, query) { mutableStateOf<Walk?>(null) }
+    val step: (Walk) -> Unit = { stepped = it; walk = it }
+    val restore = rememberCoroutineScope()
+
     // The title is the fold's way in and the slab's body is not: a tap that misses one of the many
     // controls in here should do nothing rather than shut the gallery.
     Slab {
         Header(stringResource(R.string.gen_gallery), open, onToggle)
         if (open) {
             FilterRow(overview?.counts, filter) { filter = it }
+            ReachRow(reach) { reach = it }
             Search(overview?.tags.orEmpty(), typed, onType = { typed = it }, onCommit = { query = it; typed = it })
 
             // A search the route cannot parse answers 400 naming the position, and the window it
             // refused is still on screen — so the reason goes under the field, not in its place.
             (page.value.failure as? PollFailure.Refused)?.detail?.let { Footnote(it, Tone.Crit) }
+
+            PageRow(page.value.body, walk, onStep = step, modifier = Modifier.onGloballyPositioned {
+                // Unscrolled: only the controls above it moving change it.
+                anchor = it.positionInWindow().y.roundToInt() - scroll.value
+            })
 
             val progressOf = remember(overview) { overview?.active.orEmpty().associate { it.id to it.progress } }
             States(page.value) { body ->
@@ -98,18 +124,17 @@ internal fun GallerySection(
                 } else {
                     Cards(body.jobs, api, images, progressOf) { viewing = it }
                 }
-                body.next?.let { next ->
-                    Option(stringResource(R.string.gen_older), chosen = false) { walk = walk.older(next) }
-                }
-                if (walk.deeper) {
-                    Option(stringResource(R.string.gen_newer), chosen = false) { walk = walk.newer() }
-                }
-                reach.wider()?.let { wider ->
-                    Option(stringResource(R.string.gen_widen, stringResource(wider.label)), chosen = false) {
-                        reach = wider
-                    }
-                }
             }
+
+            // The row stands at both ends: at the widest page a gallery runs to many screens, and
+            // paging off the last card should not cost a flick back up to the first.
+            PageRow(page.value.body, walk, onStep = step, modifier = Modifier.onGloballyPositioned {
+                // The landed page has moved this row, so the scroll can reach the anchor now.
+                if (page.value.body != null && walk == stepped) {
+                    stepped = null
+                    restore.launch { scroll.scrollTo(anchor - bodyTop.value) }
+                }
+            })
         }
 
         // A card is read back out of the page rather than held here, so an edit lands on the screen
@@ -274,7 +299,7 @@ private fun Card(
         Column(Modifier.padding(Pad), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "#${job.id.removePrefix("job-")}",
+                    "#${job.number}",
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -372,10 +397,10 @@ internal val GenJobCard.State.live: Boolean get() = this in InFlight
 internal fun GenJobCard.State.tone(): Tone? = if (this == GenJobCard.State.failed) Tone.Crit else null
 
 /**
- * How far back the window reaches, and the rungs "show" widens through.
+ * How far back the window reaches.
  *
  * The widths are not calendar rules — a month is thirty days — because the route takes an instant,
- * so the ladder stays honest about what it sends.
+ * so the rungs stay honest about what they send.
  */
 enum class Reach(val seconds: Long, @StringRes val label: Int) {
     Day(86_400, R.string.gen_label_day),
@@ -387,9 +412,6 @@ enum class Reach(val seconds: Long, @StringRes val label: Int) {
     /** The instant this rung's window starts at, and 0 for the whole history. */
     fun cutoff(nowSeconds: Long = System.currentTimeMillis() / 1000): Long =
         if (this == All) 0 else nowSeconds - seconds
-
-    /** The rung this widens to, and null at the end of the ladder. */
-    fun wider(): Reach? = entries.getOrNull(ordinal + 1)
 }
 
 /**
@@ -442,6 +464,53 @@ private fun FilterRow(counts: GenCounts?, filter: GenFilter, onFilter: (GenFilte
             }
         }
     }
+}
+
+/** How far back the window reaches, one rung to a chip. */
+@Composable
+private fun ReachRow(reach: Reach, onReach: (Reach) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Reach.entries.forEach { rung ->
+            Option(stringResource(rung.label), rung == reach) { onReach(rung) }
+        }
+    }
+}
+
+/**
+ * Which page of the history is on screen, and the step to the page either side of it.
+ *
+ * Both arrows stand whether or not there is anywhere to step to: a control that appears and
+ * disappears under the thumb is one that gets tapped twice.
+ */
+@Composable
+private fun PageRow(body: GenPage?, walk: Walk, onStep: (Walk) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Footnote(PageStatus(body, walk), modifier = Modifier.weight(1f))
+        Option(stringResource(R.string.gen_newer), chosen = false, enabled = walk.deeper) { onStep(walk.newer()) }
+        Option(stringResource(R.string.gen_older), chosen = false, enabled = body?.next != null) {
+            body?.next?.let { onStep(walk.older(it)) }
+        }
+    }
+}
+
+/**
+ * Where the page on screen sits: how far back its oldest and newest card were queued, the step of
+ * the walk, and whether anything is older. The route answers no total for a filtered window, so
+ * "page 3 of 12" is not a thing this screen can say.
+ */
+@Composable
+private fun PageStatus(body: GenPage?, walk: Walk): String {
+    val jobs = body?.jobs.orEmpty()
+    if (jobs.isEmpty()) return ""
+    // Queued at, which is the order the cursor walks: a slow render finishes out of step with it.
+    val span = listOf(elapsed(jobs.last().createdAt), elapsed(jobs.first().createdAt)).joinToString(" ${DASH} ")
+    val step = if (walk.deeper) stringResource(R.string.gen_page, walk.cursors.size) else null
+    val end = if (body?.next == null) stringResource(R.string.gen_end) else null
+    return listOfNotNull(span, step, end).joinToString(" · ")
 }
 
 /** The web's card proportions: a 4:3 window over the thumb, so a wide picture is not a letterbox. */

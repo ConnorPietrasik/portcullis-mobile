@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.feature.panel
 
+import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GpuCard
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -122,6 +123,9 @@ fun duration(seconds: BigDecimal?): String {
 /** An epoch-second stamp as how long ago it was; a stamp ahead of the clock reads as just now. */
 fun elapsed(epochSeconds: BigDecimal?, nowMillis: Long = System.currentTimeMillis()): String? =
     epochSeconds?.let { duration(BigDecimal((nowMillis / 1000 - it.toLong()).coerceAtLeast(0))) }
+
+/** The record's seq as the screen prints it. */
+internal val GenJobCard.number: String get() = id.removePrefix("job-")
 
 /**
  * A card's label, and the panel's own: the 0-based ROCR index, which is what

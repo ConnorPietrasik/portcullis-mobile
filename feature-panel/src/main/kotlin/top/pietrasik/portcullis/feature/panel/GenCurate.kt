@@ -67,7 +67,7 @@ internal fun CurationSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("#${job.id.removePrefix("job-")}", modifier = Modifier.weight(1f))
+                Text("#${job.number}", modifier = Modifier.weight(1f))
                 Option(CLOSE, chosen = false, onClick = onDismiss)
             }
         },
