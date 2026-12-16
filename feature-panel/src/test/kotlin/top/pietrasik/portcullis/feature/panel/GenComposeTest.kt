@@ -32,7 +32,7 @@ class GenComposeTest {
         assertEquals("Krea2", resolveModel(view, "Krea2"))
     }
 
-    // The edit purpose asks for pictures this composer never sends, so it is not a fallback here.
+    // Purposes are the operator's routing, not a model to queue on: pricing reads a named model.
     @Test
     fun `a pick no slot hosts falls back rather than naming a model the fleet dropped`() {
         assertEquals("NoctQ-V4", resolveModel(view, "Krea-Old"))
@@ -191,6 +191,53 @@ class GenComposeTest {
         assertEquals("video", promptMode(GenModelInfo.Kind.video))
         assertTrue(promptSet(view, "NoctQ-V4", "image", ""))
         assertFalse(promptSet(view, "NoctQ-V4", "video", ""))
+    }
+
+    // ─────────────────────────── the pictures ───────────────────────────
+
+    // Pictures ride as picked; the mode rides only where a video would read them, and an image
+    // model refuses one outright.
+    @Test
+    fun `pictures ride, and the mode rides only where a video reads them`() {
+        val picture = "data:image/jpeg;base64,AA"
+
+        assertEquals(listOf(picture), bodyFor(view, Draft(prompt = "p"), listOf(picture))?.images)
+        assertNull(bodyFor(view, Draft(prompt = "p"), listOf(picture))?.mode)
+
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_FIRST)
+        assertEquals(MODE_FIRST, bodyFor(view, video, listOf(picture))?.mode)
+        // A blank pick leaves the mode off and create's own refusal to name it; v2v conditions on
+        // clips, which never ride, so it is not one of the modes here.
+        assertNull(bodyFor(view, video.copy(mode = " "), listOf(picture))?.mode)
+        assertNull(bodyFor(view, video.copy(mode = "v2v"), listOf(picture))?.mode)
+        // An image model refuses a mode but t2v, so a picked mode does not ride there.
+        val edit = Draft(model = "NoctQ-V4", prompt = "p", mode = MODE_REFS)
+        assertNull(bodyFor(view, edit, listOf(picture))?.mode)
+        // No pictures, no conditioning.
+        assertNull(bodyFor(view, video)?.mode)
+    }
+
+    // The row stands only where create would take the pictures: an image model that declares it,
+    // and a video model, whose mode reads them whatever the flag says.
+    @Test
+    fun `the picture row stands only where create would take them`() {
+        assertTrue(takesPictures(view.models.getValue("NoctQ-V4")))
+        assertFalse(takesPictures(view.models.getValue("Krea2")))
+        // A null flag is a model radiance has not declared; create answers 501 for it.
+        assertFalse(takesPictures(view.models.getValue("Moss")))
+        assertTrue(takesPictures(view.models.getValue("Minimax-H3-T2V")))
+    }
+
+    // A batch past the class's cap is create's refusal to make: the body stays null and the queue
+    // goes dark rather than sending a batch that cannot ride.
+    @Test
+    fun `a batch past the class's cap blocks the body`() {
+        val ten = List(10) { "data:image/jpeg;base64,AA" }
+        assertEquals(10, bodyFor(view, Draft(prompt = "p"), ten)?.images?.size)
+        assertNull(bodyFor(view, Draft(prompt = "p"), ten + "data:image/jpeg;base64,AA"))
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_REFS)
+        assertEquals(9, bodyFor(view, video, ten.take(9))?.images?.size)
+        assertNull(bodyFor(view, video, ten))
     }
 
     // ─────────────────────────── the frames ───────────────────────────

@@ -1,4 +1,4 @@
-Add the gen edit stuff
+Add V2V edit
 Add the gen edit mask painter
 Add most of Servitor
 Add the browser parts of Servitor

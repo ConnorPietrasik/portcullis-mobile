@@ -25,11 +25,13 @@
     <string name="panel">Panel</string>
     <string name="gen">Gen</string>
     <string name="servitor">Servitor</string>
+    <string name="shrink">Shrink</string>
     <string name="sign_out">Sign out</string>
     <string name="home_apps">Apps</string>
     <string name="home_panel_blurb">Containers, GPUs and updates</string>
     <string name="home_gen_blurb">Queue an image or a video</string>
     <string name="home_servitor_blurb">Hand it a task, in its own VM</string>
+    <string name="home_shrink_blurb">Make an oversized picture fit</string>
     <string name="reachability_home">Home</string>
     <string name="reachability_away">Away</string>
     <string name="reachability_probing">Probing…</string>

@@ -27,3 +27,6 @@ import kotlinx.serialization.Serializable
 @Serializable data object GenSettings : NavKey
 
 @Serializable data object Servitor : NavKey
+
+/** The picture tool: local work, but it rides the same stack as everything else. */
+@Serializable data object Shrink : NavKey

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shrink_title">Shrink</string>
+    <string name="shrink_pick">pick a picture</string>
+    <string name="shrink_pick_another">pick another</string>
+    <string name="shrink_picked">picked: %1$d×%2$d · %3$s</string>
+    <string name="shrink_edge">longest side</string>
+    <string name="shrink_edge_gate">a whole number of pixels</string>
+    <string name="shrink_go">shrink &amp; save</string>
+    <string name="shrink_busy">shrinking…</string>
+    <string name="shrink_saved">Saved %1$d×%2$d · %3$s.</string>
+    <string name="shrink_failed">That picture could not be read.</string>
+    <string name="shrink_save_failed">That picture could not be saved.</string>
+</resources>

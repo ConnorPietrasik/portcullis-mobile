@@ -39,6 +39,7 @@ import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.feature.images.ShrinkScreen
 import top.pietrasik.portcullis.feature.panel.GenComposeScreen
 import top.pietrasik.portcullis.feature.panel.GenScreen
 import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
@@ -234,7 +235,7 @@ private fun SignedIn(
             }
             entry<GenCompose> {
                 // No store to wait for: the composer reads the fleet and writes one job.
-                GenComposeScreen(api = panel, onSessionGone = onSessionGone)
+                GenComposeScreen(api = panel, images = images, onSessionGone = onSessionGone)
             }
             entry<GenSettings> {
                 if (pageLimit.ready.value) {
@@ -242,6 +243,7 @@ private fun SignedIn(
                 }
             }
             entry<Servitor> { ServitorScreen() }
+            entry<Shrink> { ShrinkScreen() }
         },
     )
 }

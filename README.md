@@ -73,7 +73,9 @@ The modules:
 :core-network       OkHttp client + custom Dns override, LAN reachability probe
 :core-auth          Authelia login flow, session persistence, biometric unlock
 :core-ui            theme, nav scaffold, offline/error screens, section folds
+:core-images        picture probe, shrink and create-gate prep
 :feature-panel      Panel and Gen, generated from panel-api's schema
+:feature-images     Shrink, the local picture tool
 :feature-servitor   Servitor, generated from its schema
 ```
 

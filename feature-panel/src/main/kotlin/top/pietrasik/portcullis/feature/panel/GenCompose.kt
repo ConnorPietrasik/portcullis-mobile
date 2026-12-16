@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
 import kotlin.math.abs
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
@@ -52,11 +54,11 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
  * fold — and it reads the overview rather than `GET /gen/settings`, the body the gen screen was
  * already reading, so a tick costs headers.
  *
- * Text only: no picture, no mask and no clip ride along, so the body stays small on a metered link
- * and every job here is a plain generation rather than an edit or a conditioned video.
+ * Text plus pictures: an image model reads the pictures as an edit's sources, a video model
+ * conditions on them. No mask and no clip ride along, so the body stays small on a metered link.
  */
 @Composable
-fun GenComposeScreen(api: PanelApi, onSessionGone: () -> Unit) {
+fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Unit) {
     ScaffoldScreen(
         title = stringResource(R.string.gen_compose),
         scrollable = true,
@@ -68,6 +70,7 @@ fun GenComposeScreen(api: PanelApi, onSessionGone: () -> Unit) {
         // The draft outlives the controls that raise it and dies with the page: what it holds is
         // what the server would be given, and queueing the same prompt twice is a thing to want.
         val draft = rememberSaveable(api, stateSaver = DraftSaver) { mutableStateOf(Draft()) }
+        val attachments = remember { Attachments() }
         val send = remember(api) { Send() }
         RefusalEffect(send.failure, onSessionGone)
 
@@ -76,6 +79,8 @@ fun GenComposeScreen(api: PanelApi, onSessionGone: () -> Unit) {
             if (model == null) {
                 EmptyState(stringResource(R.string.gen_settings_no_models))
             } else {
+                val info = view.models.getValue(model)
+                val attached = if (takesPictures(info)) attachments.items else emptyList()
                 Slab(Modifier.fillMaxWidth()) {
                     ModelRow(view, model, draft)
                     OutlinedTextField(
@@ -91,12 +96,21 @@ fun GenComposeScreen(api: PanelApi, onSessionGone: () -> Unit) {
                         )
                     }
                     TagField(draft)
-                    Frames(view, model, draft)
+                    if (takesPictures(info)) Pictures(info, attachments, images)
+                    Frames(view, model, draft, attached.firstOrNull())
+                    if (info.kind == GenModelInfo.Kind.video && attachments.items.isNotEmpty()) {
+                        // Blank rides as t2v with pictures aboard, which create refuses; ref2v
+                        // reads one to nine, every count this screen can hold.
+                        LaunchedEffect(attachments.items.size, draft.value.mode) {
+                            if (draft.value.mode.isEmpty()) draft.value = draft.value.copy(mode = MODE_REFS)
+                        }
+                        Conditioning(draft)
+                    }
                     Enhance(view, model, draft)
                     Autotag(view, model, draft)
                     Keep(draft)
                 }
-                SendRow(api, send, draft, bodyFor(view, draft.value))
+                SendRow(api, send, draft, bodyFor(view, draft.value, attached.map { it.dataUrl }))
             }
         }
     }
@@ -127,7 +141,7 @@ private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft
 
 /** The size, the frames one class offers, what the fleet makes of it, and a video's length. */
 @Composable
-private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>) {
+private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>, first: Attachment?) {
     val info = view.models.getValue(model)
     val size = draft.value.size.trim()
     val half = scale(size, 0.5)
@@ -175,6 +189,13 @@ private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>)
                     draft.value = draft.value.copy(size = option.size)
                 }
             }
+        }
+    }
+
+    // An edit's source or an i2v's first frame rides its own size unless a rung says otherwise.
+    first?.let { source ->
+        Option(stringResource(R.string.gen_compose_first_size), chosen = false) {
+            draft.value = draft.value.copy(size = "${source.width}x${source.height}")
         }
     }
 
@@ -465,6 +486,8 @@ internal data class Draft(
     val variant: String = "",
     /** Names for the job's tags, typed as a list; blank leaves the record untagged. */
     val tags: String = "",
+    /** A video's conditioning mode once pictures ride; blank leaves the mode off. */
+    val mode: String = "",
     /** Null leaves the post-pass to the settings' default, and images only carry it at all. */
     val autotag: Boolean? = null,
     /** Queue it pinned: a saved record outlives the store's count trim and the age GC. */
@@ -481,8 +504,8 @@ private val DraftSaver = Saver<Draft, String>(
  * The model a job would name: the pick while a slot hosts it, else the operator's image purpose and
  * then their video one, else whatever the fleet hosts.
  *
- * Always the resolved name and never a purpose key, because "edit" asks for pictures this composer
- * does not send.
+ * Always the resolved name and never a purpose key: the fleet's purposes are the operator's routing,
+ * and the pricing below reads a named model.
  */
 internal fun resolveModel(view: GenOverview, picked: String): String? {
     if (picked in view.models) return picked
@@ -493,12 +516,15 @@ internal fun resolveModel(view: GenOverview, picked: String): String? {
 }
 
 /**
- * The body the create route takes, or null while there is nothing to queue.
+ * The body the create route takes, or null while there is nothing to queue or the pictures are
+ * past the cap.
  *
  * A blank prompt or a tag create would refuse stops it; everything else the form leaves out is
- * left off the body, and the server's own default stands in its place.
+ * left off the body, and the server's own default stands in its place. [images] are the attached
+ * pictures as data URLs: an image model's edit sources, a video model's conditioning — with the
+ * mode, which only rides where pictures do.
  */
-internal fun bodyFor(view: GenOverview, draft: Draft): GenJobBody? {
+internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emptyList()): GenJobBody? {
     val model = resolveModel(view, draft.model) ?: return null
     val prompt = draft.prompt.trim()
     if (prompt.isEmpty()) return null
@@ -506,6 +532,7 @@ internal fun bodyFor(view: GenOverview, draft: Draft): GenJobBody? {
     if (!tagsTyped(tags)) return null
 
     val info = view.models.getValue(model)
+    if (images.size > capFor(info)) return null
     val params = buildMap<String, JsonElement> {
         // Typed as it stands: a size the gate refuses goes out and comes back as the server's own
         // refusal, which names what it wanted better than anything the phone could say. The numbers
@@ -529,6 +556,14 @@ internal fun bodyFor(view: GenOverview, draft: Draft): GenJobBody? {
         model = model,
         prompt = prompt,
         negativePrompt = draft.negative.trim().takeIf { it.isNotEmpty() && negativeOn(view, model) },
+        images = images.takeIf(List<String>::isNotEmpty),
+        // The mode only means something where a video reads pictures; an image model refuses one,
+        // and a blank pick leaves create's own refusal to name it.
+        mode = if (info.kind == GenModelInfo.Kind.video && images.isNotEmpty()) {
+            draft.mode.trim().takeIf { it in MODES }
+        } else {
+            null
+        },
         // Mirrored against the settings' own lookup: asking for a rewrite nothing is configured for
         // is a refusal, so the toggle cannot claim one the server would not find. A target the
         // engine cannot reach refuses the rewrite outright, so the settings' default is answered
@@ -762,4 +797,6 @@ private const val AspectTolerance = 1e-6
 private const val FitMult = 32
 
 /** gen_jobs.SIZE_SIDE_MAX: what four digits reach. */
-private const val SideMax = 9999
+internal const val SideMax = 9999
+
+private val MODES = setOf(MODE_FIRST, MODE_PAIR, MODE_REFS)

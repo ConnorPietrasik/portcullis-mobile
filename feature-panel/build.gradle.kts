@@ -33,6 +33,9 @@ dependencies {
     // :core-ui exposes Compose as api, which is what a screen here compiles against.
     implementation(project(":core-ui"))
     api(project(":core-network"))
+    // The composer's picture door: the shrink at create's gates, and the picker's result contracts.
+    implementation(project(":core-images"))
+    implementation(libs.androidx.activity.compose)
 
     // The generated models are @Serializable and carry JsonElement in their
     // public API, so consumers need the library on their compile classpath.

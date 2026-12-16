@@ -177,6 +177,17 @@
     <string name="gen_compose_queue">queue</string>
     <string name="gen_compose_queueing">queueing…</string>
     <string name="gen_compose_queued">Queued %1$s.</string>
+    <string name="gen_compose_add_pictures">add pictures</string>
+    <string name="gen_compose_reading">reading…</string>
+    <string name="gen_compose_drop">tap a picture to drop it</string>
+    <string name="gen_compose_pictures_full">create takes at most %1$d pictures.</string>
+    <string name="gen_compose_pictures_over">past the cap — create takes at most %1$d.</string>
+    <string name="gen_compose_pictures_room">only room for %1$d more.</string>
+    <string name="gen_compose_missed">%1$d did not ride.</string>
+    <string name="gen_compose_first_size">first picture’s size</string>
+    <string name="gen_compose_mode_first">first frame</string>
+    <string name="gen_compose_mode_pair">first + last</string>
+    <string name="gen_compose_mode_refs">references</string>
 
     <string name="gen_verdict_seats">%1$s · %2$d rows — %3$s can draw it.</string>
     <string name="gen_verdict_only">%1$s · %2$d rows — only %3$s takes that pass.</string>

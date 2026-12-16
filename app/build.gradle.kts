@@ -53,6 +53,7 @@ dependencies {
     implementation(project(":core-auth"))
     implementation(project(":core-ui"))
     implementation(project(":feature-panel"))
+    implementation(project(":feature-images"))
     implementation(project(":feature-servitor"))
 
     implementation(libs.dagger.hilt.android)

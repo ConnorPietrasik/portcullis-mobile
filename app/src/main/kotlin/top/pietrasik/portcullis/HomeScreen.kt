@@ -156,6 +156,7 @@ private fun destinations() = listOf(
     Destination(Panel, R.string.panel, R.string.home_panel_blurb, R.drawable.ic_panel),
     Destination(Gen, R.string.gen, R.string.home_gen_blurb, R.drawable.ic_gen),
     Destination(Servitor, R.string.servitor, R.string.home_servitor_blurb, R.drawable.ic_servitor),
+    Destination(Shrink, R.string.shrink, R.string.home_shrink_blurb, R.drawable.ic_shrink),
 )
 
 @Composable

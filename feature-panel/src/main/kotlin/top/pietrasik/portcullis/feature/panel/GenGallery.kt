@@ -509,8 +509,9 @@ private fun PageRow(body: GenPage?, walk: Walk, onStep: (Walk) -> Unit, modifier
 private fun PageStatus(body: GenPage?, walk: Walk): String {
     val jobs = body?.jobs.orEmpty()
     if (jobs.isEmpty()) return ""
-    // Queued at, which is the order the cursor walks: a slow render finishes out of step with it.
-    val span = listOf(elapsed(jobs.last().createdAt), elapsed(jobs.first().createdAt)).joinToString(" ${DASH} ")
+    // Queued at, newest first to match the grid's own order: a slow render finishes out of step
+    // with the queue.
+    val span = listOf(elapsed(jobs.first().createdAt), elapsed(jobs.last().createdAt)).joinToString(" ${DASH} ")
     val step = if (walk.deeper) stringResource(R.string.gen_page, walk.cursors.size) else null
     val end = if (body?.next == null) stringResource(R.string.gen_end) else null
     return listOfNotNull(span, step, end).joinToString(" · ")
