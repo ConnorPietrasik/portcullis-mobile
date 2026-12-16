@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * A stored file (an artifact, an edit's source, a conditioning part).  `thumb` is the small webp written beside a PICTURE (an artifact, a source picture, a mask, a conditioning frame) — what the gallery loads instead of the multi-MiB original; absent for a clip, and for a picture stored before thumbs existed whose backfill hasn't reached it yet.
+ * A stored file (an artifact, an edit's source, a conditioning part).  `thumb` is the small webp written beside it — what the gallery loads instead of the multi-MiB original. A video artifact's is shrunk from radiance's first frame; a picture stored before thumbs existed may still be waiting for the backfill.
  *
  * @param url
  * @param mime

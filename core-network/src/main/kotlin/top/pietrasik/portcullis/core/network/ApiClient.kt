@@ -1,6 +1,11 @@
 package top.pietrasik.portcullis.core.network
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,7 +14,9 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Duration
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -70,6 +77,26 @@ class ApiClient(private val client: OkHttpClient) {
     }
 
     /**
+     * Sends one request and copies a successful body into [to], which stays the caller's to close.
+     *
+     * The copy goes in chunks rather than into memory, because a stored file is only bounded by the
+     * disk behind it. Cancelling the caller cancels the call, which unblocks a stalled read.
+     */
+    suspend fun copyTo(request: Request, to: OutputStream): ApiResponse<Unit> = withContext(Dispatchers.IO) {
+        val call = client.newCall(request)
+        coroutineContext.job.invokeOnCompletion { if (it != null) call.cancel() }
+        call.execute().use { raw ->
+            when {
+                !raw.isSuccessful -> ApiResponse.Refused(raw.code, refusalBody(raw.body.string()))
+                else -> {
+                    raw.body.copyTo(coroutineContext.job, to)
+                    ApiResponse.Success(Unit, raw.header("ETag"))
+                }
+            }
+        }
+    }
+
+    /**
      * Cancelling the caller cancels the request. Reading stays on OkHttp's thread and decoding
      * happens after the resume, so a payload that does not match its model throws into the caller
      * rather than into the callback, where nothing would collect it. A read that fails likewise
@@ -95,3 +122,16 @@ class ApiClient(private val client: OkHttpClient) {
 /** A refusal from the edge is HTML as often as JSON, so an unparseable body is not an error. */
 private fun refusalBody(text: String): JsonElement? =
     text.ifBlank { null }?.let { runCatching { apiJson.parseToJsonElement(it) }.getOrNull() }
+
+/** The body, one chunk at a time, and nothing of it held in between. */
+private suspend fun ResponseBody.copyTo(job: Job, to: OutputStream) {
+    val chunk = ByteArray(Chunk)
+    while (true) {
+        job.ensureActive()
+        val read = byteStream().read(chunk)
+        if (read < 0) return
+        to.write(chunk, 0, read)
+    }
+}
+
+private const val Chunk = 8192

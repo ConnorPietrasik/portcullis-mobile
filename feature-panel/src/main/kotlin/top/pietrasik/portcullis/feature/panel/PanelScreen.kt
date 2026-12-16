@@ -622,6 +622,22 @@ internal fun <T> States(poll: Poll<T>, content: @Composable (T) -> Unit) {
     if (poll.stale) Footnote(stringResource(R.string.panel_stale))
 }
 
+/**
+ * Why a call did not do what it was asked, in one line.
+ *
+ * [refused] is the route's own words about the id inside a 200; [failure] is the call not answering,
+ * or the edge answering no. The first is the more specific of the two.
+ */
+@Composable
+internal fun Why(failure: PollFailure?, refused: String? = null) {
+    val why = refused?.takeIf(String::isNotBlank)
+        ?: failure?.let {
+            (it as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                ?: stringResource(it.messageRes)
+        }
+    why?.let { Footnote(it, Tone.Crit) }
+}
+
 /** Which wording a failure gets. The resource id, because the screen owns the words. */
 internal val PollFailure.messageRes
     @Composable get() = when {

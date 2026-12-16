@@ -116,12 +116,7 @@ internal fun CurationSheet(
                 }
 
                 // The route's words about the id, or the refusal of the call itself; one or the other.
-                val why = curate.refused?.takeIf(String::isNotBlank)
-                    ?: curate.refusal?.let {
-                        (it as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
-                            ?: stringResource(it.messageRes)
-                    }
-                why?.let { Footnote(it, Tone.Crit) }
+                Why(curate.refusal, curate.refused)
             }
         },
     )
@@ -215,19 +210,29 @@ private fun AutotagMark(job: GenJobCard, target: GenTarget?, curate: Curate, onM
     }
 }
 
-/** One id's answer from a curation batch: the card as it now stands, or the reason there isn't one. */
-internal data class Curated(val job: GenJobCard? = null, val refused: String? = null)
+/**
+ * One id's answer from a batch: the card as it now stands, the reason the route refused it, or that
+ * there is no record left to stand on.
+ */
+internal data class Curated(
+    val job: GenJobCard? = null,
+    val refused: String? = null,
+    val gone: Boolean = false,
+)
 
 /** The page with [id]'s card replaced by [card], so an edit lands where the poll writes. */
 internal fun GenPage.marked(id: String, card: GenJobCard): GenPage =
     copy(jobs = jobs.map { if (it.id == id) card else it })
 
+/** The page without [id]'s card, so a removal lands where the poll writes. */
+internal fun GenPage.without(id: String): GenPage = copy(jobs = jobs.filterNot { it.id == id })
+
 /**
- * One curation call at a time while the sheet stands.
+ * One call about one job at a time, while its viewer or its sheet stands.
  *
- * The screen's scope would cancel the POST when the sheet went away, and the route has probably already
- * written the record by then — so the answer is read in a scope of its own, the way the composer's
- * queue and the settings' save are.
+ * The screen's scope would cancel the POST when the sheet went away, and the route has probably
+ * already written the record by then — so the answer is read in a scope of its own, the way the
+ * composer's queue and the settings' save are.
  */
 internal class Curate {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -247,6 +252,11 @@ internal class Curate {
     /** The route's own words about the id, which arrive inside a 200. */
     val refused: String? get() = _refused.value
 
+    private val _gone = mutableStateOf(false)
+
+    /** True once the route has answered that there is no record left to stand on. */
+    val gone: Boolean get() = _gone.value
+
     fun <T> run(
         onEdited: (GenJobCard) -> Unit,
         call: suspend () -> Poll<T>,
@@ -256,12 +266,14 @@ internal class Curate {
         _busy.value = true
         _refusal.value = null
         _refused.value = null
+        _gone.value = false
         scope.launch {
             val poll = call()
             val came = answer(poll)
             _busy.value = false
             _refusal.value = poll.failure
             _refused.value = came.refused
+            _gone.value = came.gone
             came.job?.let(onEdited)
         }
     }

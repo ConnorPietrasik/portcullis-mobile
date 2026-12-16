@@ -9,6 +9,8 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.junit5.StartStop
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.feature.panel.models.GenActiveJob
 import top.pietrasik.portcullis.feature.panel.models.GenAutotag
+import top.pietrasik.portcullis.feature.panel.models.GenBatchResult
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
@@ -26,7 +29,10 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
+
+private const val Chunk = 8192
 
 /** The panel's endpoints against the payloads it actually answers with. */
 class PanelApiTest {
@@ -549,6 +555,84 @@ class PanelApiTest {
         api.genJobs(GenFilter.All, 0, limit = 100).first()
 
         assertEquals("/api/gen/jobs?limit=100&filter=all", server.takeRequest().target)
+    }
+
+    // The viewer's whole reason to ask by id: the record it carries is the one place the enhanced
+    // rewrite exists, and the params the card's projection drops.
+    @Test
+    fun `a record read by id carries what the card leaves off`() = runTest {
+        serve("gen-job")
+
+        val record = api.genJob("job-000121")
+
+        assertEquals("/api/gen/jobs/job-000121", server.takeRequest().target)
+        assertEquals("a portrait in low light, rembrandt lighting, 85mm, shallow depth of field",
+            record.body?.enhancedPrompt)
+        assertEquals("blurry, extra fingers, jpeg artifacts", record.body?.enhancedNegative)
+        assertEquals(JsonPrimitive("1344x768"), record.body?.params?.get("size"))
+        assertEquals("/gen/job-000121.png", record.body?.artifact?.url)
+
+        // Nothing is held for it: a second read asks the route again, not the cache.
+        serve("gen-job")
+        api.genJob("job-000121")
+        assertEquals("/api/gen/jobs/job-000121", server.takeRequest().target)
+    }
+
+    // A record the store has since lost is a 404 rather than a failure of the call, and the viewer
+    // says so instead of showing a clipped prompt forever.
+    @Test
+    fun `a record the store has lost comes back as a 404`() = runTest {
+        answer("""{"detail":"no such job"}""", code = 404)
+
+        val record = api.genJob("job-9")
+
+        assertNull(record.body)
+        assertEquals(PollFailure.Refused(404, "no such job"), record.failure)
+    }
+
+    // The removal answers per id, and the answer says which of the two it was: a cancel leaves the
+    // record as history and a deletion takes it.
+    @Test
+    fun `the removal posts its ids and answers what it did to each`() = runTest {
+        answer("""{"results":[{"id":"job-1","ok":true,"action":"deleted"},
+                   {"id":"job-2","ok":true,"action":"canceled"}]}""")
+
+        val removed = api.removeGenJobs(listOf("job-1", "job-2"))
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("""{"ids":["job-1","job-2"]}""", request.body?.utf8())
+        assertEquals(
+            listOf(GenBatchResult.Action.deleted, GenBatchResult.Action.canceled),
+            removed.body?.results?.map { it.action },
+        )
+    }
+
+    // The bytes are the point of the call, and a picture bigger than one read has to arrive whole.
+    @Test
+    fun `a stored file's bytes arrive whole in the stream the caller opens`() = runTest {
+        val picture = ByteArray(3 * Chunk) { it.toByte() }
+        server.enqueue(MockResponse.Builder().body(Buffer().write(picture)).build())
+
+        val written = ByteArrayOutputStream()
+        val answer = api.downloadGenFile("/gen/job-000121.png", written)
+
+        // The artifact's own path, not the api's: the file is served beside the panel, not under it.
+        assertEquals("/gen/job-000121.png", server.takeRequest().target)
+        assertNull(answer.failure)
+        assertArrayEquals(picture, written.toByteArray())
+    }
+
+    // A refusal writes nothing, so a caller cannot be left holding half a file it cannot name.
+    @Test
+    fun `a refusal on the byte path writes nothing`() = runTest {
+        answer("""{"detail":"no such job"}""", code = 404)
+
+        val written = ByteArrayOutputStream()
+        val failure = api.downloadGenFile("/gen/job-9.png", written).failure
+
+        assertEquals(PollFailure.Refused(404, "no such job"), failure)
+        assertEquals(0, written.size())
     }
 
     @Test

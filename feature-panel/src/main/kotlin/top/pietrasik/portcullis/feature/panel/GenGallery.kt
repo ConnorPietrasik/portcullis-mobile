@@ -67,6 +67,7 @@ internal fun GallerySection(
     var reach by rememberSaveable { mutableStateOf(Reach.Day) }
     var typed by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var curating by rememberSaveable { mutableStateOf<String?>(null) }
     val since = remember(reach) { reach.cutoff() }
 
@@ -95,7 +96,7 @@ internal fun GallerySection(
                 if (body.jobs.isEmpty()) {
                     EmptyState(stringResource(nothingFound(query, filter, reach)))
                 } else {
-                    Cards(body.jobs, api, images, progressOf) { curating = it }
+                    Cards(body.jobs, api, images, progressOf) { viewing = it }
                 }
                 body.next?.let { next ->
                     Option(stringResource(R.string.gen_older), chosen = false) { walk = walk.older(next) }
@@ -111,8 +112,26 @@ internal fun GallerySection(
             }
         }
 
-        // The card being curated is read back out of the page rather than held here, so an edit lands
-        // on the screen through the same body the poll writes and the cell behind the sheet agrees.
+        // A card is read back out of the page rather than held here, so an edit lands on the screen
+        // through the same body the poll writes and the cell behind it agrees.
+        val adopt: (String, GenJobCard) -> Unit = { id, card ->
+            page.value.body?.let { page.adopt(it.marked(id, card)) }
+        }
+
+        viewing?.let { id ->
+            page.value.body?.jobs?.firstOrNull { it.id == id }?.let { job ->
+                GenViewer(
+                    job = job,
+                    api = api,
+                    images = images,
+                    onCurate = { curating = id },
+                    onClosed = { viewing = null },
+                    onGone = { page.value.body?.let { body -> page.adopt(body.without(id)) } },
+                    onSessionGone = onSessionGone,
+                )
+            }
+        }
+
         curating?.let { id ->
             page.value.body?.jobs?.firstOrNull { it.id == id }?.let { job ->
                 CurationSheet(
@@ -122,7 +141,7 @@ internal fun GallerySection(
                     api = api,
                     // The page is read again when the edit lands: the poll may have moved it since the
                     // sheet was raised, and an edit applied to a stale body would undo that tick.
-                    onEdited = { edited -> page.value.body?.let { page.adopt(it.marked(id, edited)) } },
+                    onEdited = { edited -> adopt(id, edited) },
                     onDismiss = { curating = null },
                 )
             }
@@ -347,10 +366,10 @@ private val InFlight = setOf(
     GenJobCard.State.running,
 )
 
-private val GenJobCard.State.live: Boolean get() = this in InFlight
+internal val GenJobCard.State.live: Boolean get() = this in InFlight
 
 /** Colour only where there is something to do about it, which is a job that failed. */
-private fun GenJobCard.State.tone(): Tone? = if (this == GenJobCard.State.failed) Tone.Crit else null
+internal fun GenJobCard.State.tone(): Tone? = if (this == GenJobCard.State.failed) Tone.Crit else null
 
 /**
  * How far back the window reaches, and the rungs "show" widens through.

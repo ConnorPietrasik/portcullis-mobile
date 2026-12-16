@@ -20,6 +20,7 @@ import top.pietrasik.portcullis.feature.panel.models.ContainerAction
 import top.pietrasik.portcullis.feature.panel.models.Containers
 import top.pietrasik.portcullis.feature.panel.models.GenAutotagResults
 import top.pietrasik.portcullis.feature.panel.models.GenBatchBody
+import top.pietrasik.portcullis.feature.panel.models.GenBatchResults
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobBody
@@ -42,6 +43,7 @@ import top.pietrasik.portcullis.feature.panel.models.Procs
 import top.pietrasik.portcullis.feature.panel.models.StackServices
 import top.pietrasik.portcullis.feature.panel.models.UpdatePreview
 import top.pietrasik.portcullis.feature.panel.models.UpdateReport
+import java.io.OutputStream
 import java.net.URLEncoder
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -57,12 +59,14 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     private val base = base.toString().let { if (it.endsWith("/")) it else "$it/" }.toHttpUrl()
 
     /**
-     * The mutations, on a client that will wait them out.
+     * The calls that outlast a poll's — the mutations and a download — on a client that will wait
+     * them out.
      *
      * panel-do budgets 60s for a container verb and 5 minutes for a service, and panel-api clamps
      * each subprocess to `min(timeout_sec + 10, 660)` seconds — so the ten seconds OkHttp defaults
-     * to would abandon a start that is still running. [ApiClient.withReadTimeout] shares the
-     * connection pool, the cookie jar and the DNS override, so this is still one client.
+     * to would abandon a start that is still running. A full-size artifact on a metered link is the
+     * other one. [ApiClient.withReadTimeout] shares the connection pool, the cookie jar and the DNS
+     * override, so this is still one client.
      */
     private val writes = api.withReadTimeout(Duration.ofSeconds(ACTION_TIMEOUT_SEC))
 
@@ -150,8 +154,29 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         return poll(intervalMillis, cached<GenPage>(key)) { send(key, GenPage.serializer(), revalidate = true) }
     }
 
+    /**
+     * One record in full, by id.
+     *
+     * The page's cards are a projection of the record: the prompt clipped, and the enhanced rewrites
+     * left off entirely, because those are the fields that would re-send the whole page on every
+     * tick. Anything that has to show what a picture was asked for reads it from here.
+     *
+     * Nothing is held for it: the route is no-cache, since a record can be deleted under a copy of
+     * it, so there is no etag to hand back.
+     */
+    suspend fun genJob(id: String): Poll<GenJob> = once { send("gen/jobs/$id", GenJob.serializer(), cache = false) }
+
     /** A stored file's root-relative path — `/gen/job-7-thumb.webp` — on the panel's host. */
     fun mediaUrl(path: String): String = base.newBuilder().encodedPath(path).build().toString()
+
+    /**
+     * A stored file's bytes into [to], which stays the caller's to close.
+     *
+     * [path] is the record's own `url` rather than the thumb stored beside it, so what arrives is the
+     * artifact the gallery has only ever shown small.
+     */
+    suspend fun downloadGenFile(path: String, to: OutputStream): Poll<Unit> =
+        once { writes.copyTo(Request.Builder().url(mediaUrl(path)).build(), to) }
 
     // ───────────────────────────── the ones that change something ─────────────────────────────
 
@@ -245,6 +270,19 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         post("gen/jobs/autotag", apiJson.encodeToString(GenBatchBody.serializer(), GenBatchBody(ids)), GenAutotagResults.serializer())
 
     /**
+     * Cancels or deletes [ids] — the one path every id goes through.
+     *
+     * A job in flight is marked canceled and stays as history; a finished one loses its record and
+     * its files. The answer says which happened per id, so a stale control still answers.
+     */
+    suspend fun removeGenJobs(ids: List<String>): Poll<GenBatchResults> =
+        post(
+            "gen/jobs/remove",
+            apiJson.encodeToString(GenBatchBody.serializer(), GenBatchBody(ids)),
+            GenBatchResults.serializer(),
+        )
+
+    /**
      * The gen settings, changed.
      *
      * A PATCH merges the body into the stored document at every depth, where a null deletes a key,
@@ -257,18 +295,20 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     /**
      * [key] is the route as it goes on the wire, query included, and names the [held] entry.
      *
-     * [revalidate] sends the etag that entry already holds.
+     * [revalidate] sends the etag that entry already holds, and [cache] false leaves the entry
+     * alone — for a call whose answer must never stand in for the next one's.
      */
     private suspend fun <T : Any> send(
         key: String,
         decode: KSerializer<T>,
         revalidate: Boolean = false,
+        cache: Boolean = true,
     ): ApiResponse<T> {
         val url = requireNotNull(base.resolve(key)) { "panel base must be absolute: $base" }
         val etag = held[key]?.etag?.takeIf { revalidate }
         val request = Request.Builder().url(url).apply { etag?.let { header("If-None-Match", it) } }.build()
         return api.send(request, decode)
-            .also { if (it is ApiResponse.Success) held[key] = Held(it.body, it.etag) }
+            .also { if (cache && it is ApiResponse.Success) held[key] = Held(it.body, it.etag) }
     }
 
     /** A POST, encoded as JSON when the route takes a body and left empty when it does not. */

@@ -1,0 +1,28 @@
+{
+  "id": "job-000121",
+  "model": "Moss",
+  "kind": "image",
+  "prompt": "a portrait in low light, and a good deal more text than the card's projection carries",
+  "negative_prompt": "blurry, extra fingers",
+  "enhance": true,
+  "enhance_variant": "portrait",
+  "params": { "size": "1344x768", "seed": -1, "steps": 28 },
+  "enhanced_prompt": "a portrait in low light, rembrandt lighting, 85mm, shallow depth of field",
+  "enhanced_negative": "blurry, extra fingers, jpeg artifacts",
+  "state": "completed",
+  "created_at": 1764998000,
+  "started_at": 1764998005,
+  "finished_at": 1764998030,
+  "user": "connor",
+  "slot": "gentp1a",
+  "progress": null,
+  "artifact": {
+    "url": "/gen/job-000121.png",
+    "mime": "image/png",
+    "size": 2097152,
+    "thumb": "/gen/job-000121-thumb.webp"
+  },
+  "saved": true,
+  "tags": ["fox"],
+  "autotag": null
+}
