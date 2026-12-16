@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.exoplayer.source.MediaSource
 import coil3.ImageLoader
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.serialization.json.JsonElement
@@ -65,6 +66,7 @@ internal fun GenViewer(
     job: GenJobCard,
     api: PanelApi,
     images: ImageLoader,
+    sources: MediaSource.Factory,
     onCurate: () -> Unit,
     onClosed: () -> Unit,
     onGone: () -> Unit,
@@ -103,7 +105,7 @@ internal fun GenViewer(
                 verticalArrangement = Arrangement.spacedBy(Gutter),
             ) {
                 Head(job, onClosed)
-                Picture(job, api, images)
+                Picture(job, api, images, sources)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val artifact = job.artifact
                     if (artifact != null) {
@@ -187,16 +189,21 @@ private fun Head(job: GenJobCard, onClosed: () -> Unit) {
 }
 
 /**
- * The picture, at the file's own size and pinchable into it.
+ * The picture, at the file's own size and pinchable into it — or, for a clip, the clip itself.
  *
- * A clip shows the first frame the store wrote beside it and nothing more: the phone has no player
- * for the file, and an MP4 read as an image would fail to decode and say "removed".
+ * A clip is never read as a picture: an MP4 decoded as an image would fail and say "removed".
  */
 @Composable
-private fun Picture(job: GenJobCard, api: PanelApi, images: ImageLoader) {
+private fun Picture(
+    job: GenJobCard,
+    api: PanelApi,
+    images: ImageLoader,
+    sources: MediaSource.Factory,
+) {
+    val artifact = job.artifact
     val frame = when (job.kind) {
-        GenJobCard.Kind.video -> job.artifact?.thumb
-        GenJobCard.Kind.image -> job.artifact?.url
+        GenJobCard.Kind.video -> artifact?.thumb
+        GenJobCard.Kind.image -> artifact?.url
     }?.let { api.mediaUrl(it) }
     val tall = LocalWindowInfo.current.containerSize.height
     val height = with(LocalDensity.current) { (tall * Share).toDp() }
@@ -208,19 +215,17 @@ private fun Picture(job: GenJobCard, api: PanelApi, images: ImageLoader) {
             // The clip is what keeps a zoomed picture inside its own area.
             .clip(RoundedCornerShape(CardCorner)),
     ) {
-        if (frame == null) {
-            Footnote(
-                stringResource(
-                    when {
-                        job.artifact == null && job.state.live -> R.string.gen_rendering
-                        job.artifact == null -> R.string.gen_nothing
-                        else -> R.string.gen_view_clip
-                    },
-                ),
-                modifier = Modifier.align(Alignment.Center),
-            )
-        } else {
-            Zoom(frame, images)
+        val clip = artifact?.takeIf { job.kind == GenJobCard.Kind.video }
+        when {
+            clip != null -> Clip(api.mediaUrl(clip.url), frame, images, sources)
+            frame != null -> Zoom(frame, images)
+            else ->
+                Footnote(
+                    stringResource(
+                        if (job.state.live) R.string.gen_rendering else R.string.gen_nothing,
+                    ),
+                    modifier = Modifier.align(Alignment.Center),
+                )
         }
     }
 }

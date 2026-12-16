@@ -73,6 +73,9 @@ dependencies {
     // jar reach them; :feature-panel takes the ImageLoader this module provides.
     implementation(libs.coil.network.okhttp)
 
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.exoplayer)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)

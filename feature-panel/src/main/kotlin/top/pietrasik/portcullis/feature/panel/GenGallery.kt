@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.source.MediaSource
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import top.pietrasik.portcullis.core.ui.EmptyState
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
 internal fun GallerySection(
     api: PanelApi,
     images: ImageLoader,
+    sources: MediaSource.Factory,
     overview: GenOverview?,
     listed: Int,
     scroll: ScrollState,
@@ -149,6 +151,7 @@ internal fun GallerySection(
                     job = job,
                     api = api,
                     images = images,
+                    sources = sources,
                     onCurate = { curating = id },
                     onClosed = { viewing = null },
                     onGone = { page.value.body?.let { body -> page.adopt(body.without(id)) } },

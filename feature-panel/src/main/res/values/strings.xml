@@ -130,7 +130,7 @@
     <string name="gen_view_saved">Saved to Downloads/%1$s.</string>
     <string name="gen_view_delete">delete</string>
     <string name="gen_view_delete_ask">Delete #%1$s? A finished picture loses its record and its files; one still running is canceled and stays as history.</string>
-    <string name="gen_view_clip">A clip — download it to watch it.</string>
+    <string name="gen_view_play_failed">The clip did not play.</string>
     <string name="gen_view_missing">No picture at this address.</string>
     <string name="gen_view_prompt">prompt</string>
     <string name="gen_view_enhanced">enhanced</string>

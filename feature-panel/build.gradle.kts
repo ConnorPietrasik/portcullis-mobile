@@ -39,8 +39,11 @@ dependencies {
     api(libs.kotlinx.serialization.json)
     // QueueLimit keeps the phone's own choice of queue page on disk.
     implementation(libs.androidx.datastore.preferences)
-    // GenScreen carries ImageLoader in its signature, so consumers need it on their compile classpath.
+    // GenScreen carries ImageLoader and MediaSource.Factory in its signature, so consumers
+    // need them on their compile classpath.
     api(libs.coil.compose.core)
+    api(libs.media3.exoplayer)
+    implementation(libs.media3.ui.compose)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)

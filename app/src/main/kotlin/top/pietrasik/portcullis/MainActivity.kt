@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -67,6 +68,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var images: ImageLoader
+
+    @Inject
+    lateinit var sources: MediaSource.Factory
 
     @Inject
     lateinit var folds: Folds
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 // offers the portal, and an open one gets the app.
                 when (session) {
                     is StoredSession.Ready ->
-                        SignedIn(lan, panel, images, folds, pageLimit, signOut, onSessionRead)
+                        SignedIn(lan, panel, images, sources, folds, pageLimit, signOut, onSessionRead)
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -168,6 +172,7 @@ private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
     images: ImageLoader,
+    sources: MediaSource.Factory,
     folds: Folds,
     pageLimit: PageLimit,
     signOut: SignOut,
@@ -218,6 +223,7 @@ private fun SignedIn(
                     GenScreen(
                         api = panel,
                         images = images,
+                        sources = sources,
                         folds = folds,
                         listed = pageLimit,
                         onOpenCompose = { backStack.add(GenCompose) },

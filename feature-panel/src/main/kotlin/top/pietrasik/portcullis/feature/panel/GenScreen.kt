@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.source.MediaSource
 import coil3.ImageLoader
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
@@ -39,6 +40,7 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
 fun GenScreen(
     api: PanelApi,
     images: ImageLoader,
+    sources: MediaSource.Factory,
     folds: Folds,
     listed: PageLimit,
     onOpenCompose: () -> Unit,
@@ -81,6 +83,7 @@ fun GenScreen(
         GallerySection(
             api = api,
             images = images,
+            sources = sources,
             overview = overview.value.body,
             listed = listed.limit.value,
             scroll = scroll,

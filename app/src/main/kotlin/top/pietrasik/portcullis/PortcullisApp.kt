@@ -2,6 +2,11 @@ package top.pietrasik.portcullis
 
 import android.app.Application
 import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import dagger.Module
 import dagger.Provides
 import coil3.ImageLoader
@@ -115,6 +120,12 @@ object AppModule {
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
             .build()
+
+    @OptIn(UnstableApi::class)
+    @Provides
+    @Singleton
+    fun mediaSources(http: OkHttpClient): MediaSource.Factory =
+        ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(http))
 
     @Provides
     @Singleton
