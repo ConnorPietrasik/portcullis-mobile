@@ -3,8 +3,10 @@ package top.pietrasik.portcullis.feature.panel
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -55,62 +57,84 @@ import top.pietrasik.portcullis.feature.panel.models.GenSlot
  * already reading, so a tick costs headers.
  *
  * Text plus pictures: an image model reads the pictures as an edit's sources, a video model
- * conditions on them. No mask and no clip ride along, so the body stays small on a metered link.
+ * conditions on them. A mask rides only where create would take one — an image edit's first picture
+ * — and no clip does, so the body stays small on a metered link.
  */
 @Composable
 fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Unit) {
-    ScaffoldScreen(
-        title = stringResource(R.string.gen_compose),
-        scrollable = true,
-        backdrop = { StoneWall(Modifier.matchParentSize()) },
-    ) {
-        val overview = polled(api) { gen(PanelApi.FLEET_MS) }
-        RefusalEffect(overview.value.failure, onSessionGone)
+    // Above the screen because the painter is raised over the composer, not inside it. The draft
+    // outliving the controls that raise it is the point: queueing the same prompt twice is a thing
+    // to want.
+    val draft = rememberSaveable(api, stateSaver = DraftSaver) { mutableStateOf(Draft()) }
+    val attachments = remember { Attachments() }
+    val painting = remember { mutableStateOf(false) }
 
-        // The draft outlives the controls that raise it and dies with the page: what it holds is
-        // what the server would be given, and queueing the same prompt twice is a thing to want.
-        val draft = rememberSaveable(api, stateSaver = DraftSaver) { mutableStateOf(Draft()) }
-        val attachments = remember { Attachments() }
-        val send = remember(api) { Send() }
-        RefusalEffect(send.failure, onSessionGone)
+    Box(Modifier.fillMaxSize()) {
+        ScaffoldScreen(
+            title = stringResource(R.string.gen_compose),
+            scrollable = true,
+            backdrop = { StoneWall(Modifier.matchParentSize()) },
+        ) {
+            val overview = polled(api) { gen(PanelApi.FLEET_MS) }
+            RefusalEffect(overview.value.failure, onSessionGone)
 
-        States(overview.value) { view ->
-            val model = resolveModel(view, draft.value.model)
-            if (model == null) {
-                EmptyState(stringResource(R.string.gen_settings_no_models))
-            } else {
-                val info = view.models.getValue(model)
-                val attached = if (takesPictures(info)) attachments.items else emptyList()
-                Slab(Modifier.fillMaxWidth()) {
-                    ModelRow(view, model, draft)
-                    OutlinedTextField(
-                        value = draft.value.prompt,
-                        onValueChange = { draft.value = draft.value.copy(prompt = it) },
-                        label = { Text(stringResource(R.string.gen_compose_prompt)) },
-                    )
-                    if (negativeOn(view, model)) {
+            val send = remember(api) { Send() }
+            RefusalEffect(send.failure, onSessionGone)
+
+            States(overview.value) { view ->
+                val model = resolveModel(view, draft.value.model)
+                if (model == null) {
+                    EmptyState(stringResource(R.string.gen_settings_no_models))
+                } else {
+                    val info = view.models.getValue(model)
+                    val attached = if (takesPictures(info)) attachments.items else emptyList()
+                    Slab(Modifier.fillMaxWidth()) {
+                        ModelRow(view, model, draft)
                         OutlinedTextField(
-                            value = draft.value.negative,
-                            onValueChange = { draft.value = draft.value.copy(negative = it) },
-                            label = { Text(stringResource(R.string.gen_compose_negative)) },
+                            value = draft.value.prompt,
+                            onValueChange = { draft.value = draft.value.copy(prompt = it) },
+                            label = { Text(stringResource(R.string.gen_compose_prompt)) },
                         )
-                    }
-                    TagField(draft)
-                    if (takesPictures(info)) Pictures(info, attachments, images)
-                    Frames(view, model, draft, attached.firstOrNull())
-                    if (info.kind == GenModelInfo.Kind.video && attachments.items.isNotEmpty()) {
-                        // Blank rides as t2v with pictures aboard, which create refuses; ref2v
-                        // reads one to nine, every count this screen can hold.
-                        LaunchedEffect(attachments.items.size, draft.value.mode) {
-                            if (draft.value.mode.isEmpty()) draft.value = draft.value.copy(mode = MODE_REFS)
+                        if (negativeOn(view, model)) {
+                            OutlinedTextField(
+                                value = draft.value.negative,
+                                onValueChange = { draft.value = draft.value.copy(negative = it) },
+                                label = { Text(stringResource(R.string.gen_compose_negative)) },
+                            )
                         }
-                        Conditioning(draft)
+                        TagField(draft)
+                        if (takesPictures(info)) Pictures(info, attachments, images, onPaint = { painting.value = true })
+                        Frames(view, model, draft, attached.firstOrNull(), attachments.mask.takeIf { takesMasks(info) })
+                        if (info.kind == GenModelInfo.Kind.video && attachments.items.isNotEmpty()) {
+                            // Blank rides as t2v with pictures aboard, which create refuses; ref2v
+                            // reads one to nine, every count this screen can hold.
+                            LaunchedEffect(attachments.items.size, draft.value.mode) {
+                                if (draft.value.mode.isEmpty()) draft.value = draft.value.copy(mode = MODE_REFS)
+                            }
+                            Conditioning(draft)
+                        }
+                        Enhance(view, model, draft)
+                        Autotag(view, model, draft)
+                        Keep(draft)
                     }
-                    Enhance(view, model, draft)
-                    Autotag(view, model, draft)
-                    Keep(draft)
+                    SendRow(api, send, draft, bodyFor(view, draft.value, attached.map { it.dataUrl }, attachments.mask?.dataUrl))
                 }
-                SendRow(api, send, draft, bodyFor(view, draft.value, attached.map { it.dataUrl }))
+            }
+        }
+
+        attachments.items.firstOrNull()?.let { first ->
+            if (painting.value) {
+                MaskPainter(
+                    source = first.picture,
+                    attached = attachments.mask,
+                    onClose = { painting.value = false },
+                    onApply = { mask ->
+                        attachments.setMask(mask)
+                        painting.value = false
+                        maskFrame(draft.value.size, mask.width, mask.height)
+                            ?.let { own -> draft.value = draft.value.copy(size = own) }
+                    },
+                )
             }
         }
     }
@@ -141,7 +165,7 @@ private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft
 
 /** The size, the frames one class offers, what the fleet makes of it, and a video's length. */
 @Composable
-private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>, first: Attachment?) {
+private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>, first: Attachment?, mask: Masked?) {
     val info = view.models.getValue(model)
     val size = draft.value.size.trim()
     val half = scale(size, 0.5)
@@ -224,6 +248,15 @@ private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>,
                 },
             )
         }
+    }
+
+    // A masked edit resamples the picture and its mask to the frame together, so a frame of another
+    // aspect drags both out of shape. A frame of the picture's own aspect is only a resample.
+    if (mask != null && first != null && stretched(size, first.width, first.height)) {
+        Footnote(
+            stringResource(R.string.gen_compose_mask_stretch, size, first.width, first.height),
+            Tone.Warn,
+        )
     }
 
     if (info.kind == GenModelInfo.Kind.video) {
@@ -522,9 +555,9 @@ internal fun resolveModel(view: GenOverview, picked: String): String? {
  * A blank prompt or a tag create would refuse stops it; everything else the form leaves out is
  * left off the body, and the server's own default stands in its place. [images] are the attached
  * pictures as data URLs: an image model's edit sources, a video model's conditioning — with the
- * mode, which only rides where pictures do.
+ * mode, which only rides where pictures do. [mask] is the first picture's, painted.
  */
-internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emptyList()): GenJobBody? {
+internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emptyList(), mask: String? = null): GenJobBody? {
     val model = resolveModel(view, draft.model) ?: return null
     val prompt = draft.prompt.trim()
     if (prompt.isEmpty()) return null
@@ -557,6 +590,9 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
         prompt = prompt,
         negativePrompt = draft.negative.trim().takeIf { it.isNotEmpty() && negativeOn(view, model) },
         images = images.takeIf(List<String>::isNotEmpty),
+        // A mask belongs to the first picture of an image edit: a video conditions on media, a model
+        // that reads no pictures has no edit, and with no picture aboard there is nothing to mask.
+        mask = if (takesMasks(info) && images.isNotEmpty()) mask else null,
         // The mode only means something where a video reads pictures; an image model refuses one,
         // and a blank pick leaves create's own refusal to name it.
         mode = if (info.kind == GenModelInfo.Kind.video && images.isNotEmpty()) {
@@ -736,6 +772,30 @@ private fun sides(size: String): Pair<Int, Int>? = Sides.matchEntire(size)?.dest
 
 /** WxH as one number, or null when it is not two sides. */
 private fun aspect(size: String): Double? = sides(size)?.let { (w, h) -> w.toDouble() / h }
+
+/**
+ * Whether [size] would drag a [width]x[height] picture out of shape.
+ *
+ * A size that is not two sides at all is not this question's: create's own refusal names it.
+ */
+internal fun stretched(size: String, width: Int, height: Int): Boolean {
+    val held = aspect(size) ?: return false
+    return abs(held - width.toDouble() / height) >= AspectTolerance
+}
+
+/**
+ * The frame a masked edit wants back: the picture's own size, when the frame is another aspect than
+ * it — or is `fit`, which create refuses with a mask aboard.
+ *
+ * Null when the frame already keeps the picture's aspect, or the picture's own size is one create
+ * would refuse typed — where the typed size stands and create names the fault.
+ */
+internal fun maskFrame(size: String, width: Int, height: Int): String? {
+    val own = "${width}x$height"
+    val held = size.trim()
+    if (held == own || !typed(own)) return null
+    return if (stretched(held, width, height) || held == "fit") own else null
+}
 
 /**
  * The store's two readings of a size, mirrored: the loose one prices a frame, the strict one is the

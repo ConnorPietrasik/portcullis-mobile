@@ -1,5 +1,6 @@
 Add V2V edit
-Add the gen edit mask painter
+Tap and hold to do a multi-image select in gen gallery
+Add auto-resize for images too big (keep maximum quality but shrink dimensions to fit)
 Add most of Servitor
 Add the browser parts of Servitor
 Add a settings page for poll intervals; include wifi vs cellular settings

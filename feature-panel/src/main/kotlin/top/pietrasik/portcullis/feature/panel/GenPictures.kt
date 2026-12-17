@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.pietrasik.portcullis.core.images.CREATE_MAX_BYTES
+import top.pietrasik.portcullis.core.images.Prepared
 import top.pietrasik.portcullis.core.images.prepare
 import top.pietrasik.portcullis.feature.panel.models.GenModelInfo
 
@@ -48,7 +49,29 @@ internal const val MODE_PAIR = "fl2v"
 internal const val MODE_REFS = "ref2v"
 
 /** One picked picture, ready to ride a create body. */
-internal class Attachment(val uri: Uri, val dataUrl: String, val width: Int, val height: Int)
+internal class Attachment(val uri: Uri, val picture: Prepared) {
+
+    val dataUrl: String = picture.dataUrl()
+
+    val width: Int get() = picture.width
+
+    val height: Int get() = picture.height
+}
+
+/**
+ * An edit's first picture's mask: a png of that picture's exact size, punched transparent over the
+ * part of the picture the model may repaint.
+ *
+ * Held in memory as its picture is, for the same reason — the data URL would not survive a Bundle.
+ */
+internal class Masked(val picture: Prepared) {
+
+    val dataUrl: String = picture.dataUrl()
+
+    val width: Int get() = picture.width
+
+    val height: Int get() = picture.height
+}
 
 /**
  * Whether the model would take pictures at all.
@@ -63,6 +86,16 @@ internal fun takesPictures(info: GenModelInfo): Boolean =
 /** The most pictures a job of [info]'s class carries. */
 internal fun capFor(info: GenModelInfo): Int =
     if (info.kind == GenModelInfo.Kind.video) VIDEO_CAP else IMAGE_CAP
+
+/**
+ * Whether create would take a mask for [info]'s model, so one may be painted for it and one rides
+ * its create body.
+ *
+ * A mask is the first picture's and an image model's: create refuses one on a video, and a model
+ * that reads no pictures has no edit to mask. A painted mask survives a switch to one that takes
+ * none, so it rides again when an editing model comes back.
+ */
+internal fun takesMasks(info: GenModelInfo): Boolean = info.kind == GenModelInfo.Kind.image && info.edits == true
 
 /**
  * The pictures currently attached, held in memory only.
@@ -88,6 +121,15 @@ internal class Attachments {
     var refused by mutableStateOf(false)
         private set
 
+    private val _mask = mutableStateOf<Masked?>(null)
+
+    /** The first picture's mask, painted rather than picked. */
+    val mask: Masked? get() = _mask.value
+
+    fun setMask(masked: Masked?) {
+        _mask.value = masked
+    }
+
     /** Adds [picks] whole: a batch past the room left is refused rather than trimmed. Each is
      *  prepared past [SideMax], so the frame any of them gives can be sent as typed. */
     suspend fun add(context: Context, picks: List<Uri>, cap: Int) {
@@ -104,7 +146,7 @@ internal class Attachments {
                 runCatching { prepare(context, uri, SideMax) }.getOrNull()
                     // Past create's byte gate nothing would ride, so the pick counts as missed.
                     ?.takeIf { it.bytes <= CREATE_MAX_BYTES }
-                    ?.let { Attachment(uri, it.dataUrl(), it.width, it.height) }
+                    ?.let { Attachment(uri, it) }
             }
         }
         missed = picks.size - read.size
@@ -114,6 +156,9 @@ internal class Attachments {
 
     fun remove(at: Int) {
         held.removeAt(at)
+        // The mask is the FIRST picture's, and dropping that one leaves it nothing to belong to —
+        // whoever is first now is a different picture.
+        if (at == 0) _mask.value = null
     }
 }
 
@@ -123,10 +168,10 @@ internal class Attachments {
  * An image model reads them as an edit's sources; a video model conditions on them. The system
  * picker needs no permission — it hands back only what was chosen — and each pick is read and
  * shrunk at the door, so what rides is always under create's gates. The row itself stands only
- * where [takesPictures] says create would take them.
+ * where [takesPictures] says create would take them, and the painter stands where [takesMasks] does.
  */
 @Composable
-internal fun Pictures(info: GenModelInfo, attachments: Attachments, images: ImageLoader) {
+internal fun Pictures(info: GenModelInfo, attachments: Attachments, images: ImageLoader, onPaint: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cap = capFor(info)
@@ -146,7 +191,17 @@ internal fun Pictures(info: GenModelInfo, attachments: Attachments, images: Imag
         ) {
             launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
+        if (takesMasks(info) && attachments.items.isNotEmpty()) {
+            Option(stringResource(R.string.gen_compose_paint_mask), chosen = false) { onPaint() }
+        }
         if (attachments.busy) Footnote(stringResource(R.string.gen_compose_reading))
+    }
+
+    attachments.mask?.takeIf { takesMasks(info) }?.let { mask ->
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Footnote(stringResource(R.string.gen_compose_mask_set, mask.width, mask.height), modifier = Modifier.weight(1f))
+            Option(stringResource(R.string.gen_compose_mask_drop), chosen = false) { attachments.setMask(null) }
+        }
     }
 
     if (attachments.items.isNotEmpty()) {

@@ -217,6 +217,52 @@ class GenComposeTest {
         assertNull(bodyFor(view, video)?.mode)
     }
 
+    // ─────────────────────────── the mask ───────────────────────────
+
+    @Test
+    fun `the mask rides with the picture it belongs to`() {
+        val picture = "data:image/jpeg;base64,AA"
+        val mask = "data:image/png;base64,BB"
+
+        assertEquals(mask, bodyFor(view, Draft(prompt = "p"), listOf(picture), mask)?.mask)
+
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p")
+        assertNull(bodyFor(view, video, listOf(picture), mask)?.mask)
+        // A model that reads no pictures has no edit to mask, so one painted elsewhere does not ride it.
+        assertNull(bodyFor(view, Draft(model = "Krea2", prompt = "p"), listOf(picture), mask)?.mask)
+        assertNull(bodyFor(view, Draft(prompt = "p"), emptyList(), mask)?.mask)
+        // Nothing painted leaves it off the body rather than sending an empty one.
+        assertNull(bodyFor(view, Draft(prompt = "p"), listOf(picture))?.mask)
+    }
+
+    @Test
+    fun `a mask rides only where an edit reads pictures`() {
+        assertTrue(takesMasks(view.models.getValue("NoctQ-V4")))
+        assertFalse(takesMasks(view.models.getValue("Krea2")))
+        assertFalse(takesMasks(view.models.getValue("Moss")))
+        assertFalse(takesMasks(view.models.getValue("Minimax-H3-T2V")))
+    }
+
+    @Test
+    fun `a masked edit wants the picture's own frame back`() {
+        assertTrue(stretched("1024x1024", 4032, 3024))
+        // The picture's aspect at another size is only a resample, which the model does anyway.
+        assertFalse(stretched("1536x1152", 4032, 3024))
+        // A size that is not two sides at all is create's refusal to name, not this.
+        assertFalse(stretched("fit", 4032, 3024))
+
+        assertEquals("4032x3024", maskFrame("1024x1024", 4032, 3024))
+        assertNull(maskFrame("1536x1152", 4032, 3024))
+        assertNull(maskFrame("4032x3024", 4032, 3024))
+        // `fit` is a size create understands and refuses with a mask aboard, so the picture's own comes back.
+        assertEquals("4032x3024", maskFrame("fit", 4032, 3024))
+        assertNull(maskFrame("fit", 100000, 3024))
+        // A size that is no size stands as typed; create's refusal names it.
+        assertNull(maskFrame("banana", 4032, 3024))
+        // A picture whose own size create would refuse typed leaves the typed size standing.
+        assertNull(maskFrame("1024x1024", 100000, 3024))
+    }
+
     // The row stands only where create would take the pictures: an image model that declares it,
     // and a video model, whose mode reads them whatever the flag says.
     @Test

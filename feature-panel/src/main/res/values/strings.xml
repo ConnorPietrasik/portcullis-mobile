@@ -188,6 +188,28 @@
     <string name="gen_compose_mode_first">first frame</string>
     <string name="gen_compose_mode_pair">first + last</string>
     <string name="gen_compose_mode_refs">references</string>
+    <string name="gen_compose_paint_mask">paint mask</string>
+    <string name="gen_compose_mask_set">mask of the first picture, %1$d×%2$d</string>
+    <string name="gen_compose_mask_drop">drop mask</string>
+    <string name="gen_compose_mask_stretch">%1$s is another aspect than the masked picture (%2$d×%3$d) — picture and mask are stretched to the frame together.</string>
+
+    <string name="gen_mask_title">paint a mask</string>
+    <string name="gen_mask_hint">Painted = what the model may repaint; the rest comes back as it was. Pinch to zoom and move the picture.</string>
+    <string name="gen_mask_reading">reading the picture…</string>
+    <string name="gen_mask_unreadable">The picture could not be read, and a mask has to be the picture’s exact size — attach it again.</string>
+    <string name="gen_mask_too_big">The mask is past 16 MiB, which a picture may not be — attach a smaller picture.</string>
+    <string name="gen_mask_unbaked">The picture is too large to bake a mask from.</string>
+    <string name="gen_mask_brush">brush</string>
+    <string name="gen_mask_erase">erase</string>
+    <string name="gen_mask_brush_px">%1$d px</string>
+    <string name="gen_mask_undo">undo</string>
+    <string name="gen_mask_redo">redo</string>
+    <string name="gen_mask_invert">invert</string>
+    <string name="gen_mask_clear">clear</string>
+    <string name="gen_mask_fit">fit</string>
+    <string name="gen_mask_apply">apply mask</string>
+    <string name="gen_mask_applying">making…</string>
+    <string name="gen_mask_cancel">cancel</string>
 
     <string name="gen_verdict_seats">%1$s · %2$d rows — %3$s can draw it.</string>
     <string name="gen_verdict_only">%1$s · %2$d rows — only %3$s takes that pass.</string>
