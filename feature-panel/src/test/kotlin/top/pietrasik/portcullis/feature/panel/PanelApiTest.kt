@@ -26,6 +26,7 @@ import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobBody
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import top.pietrasik.portcullis.feature.panel.models.GenSweepBody
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -477,6 +478,63 @@ class PanelApiTest {
         )
         assertEquals("job-000124", queued.body?.id)
         assertEquals(GenJob.State.queued, queued.body?.state)
+    }
+
+    // The sweep's own route, and the shape of its answer: one row per (model, shot) — the server
+    // fans out models × shots — where a refused shot is a row inside the 200, not a refusal of the
+    // whole call.
+    @Test
+    fun `the sweep posts to its own route and lands on a row per model and shot`() = runTest {
+        answer(
+            """{"sweep":"1a2b3c4d","models":["NoctQ-V4","Krea2"],"shots":2,"results":[
+               {"model":"NoctQ-V4","ok":true,"job":{"id":"job-124","model":"NoctQ-V4","kind":"image",
+                 "prompt":"a red fox in fresh snow","enhance":false,"params":{"size":"1024x1024"},
+                 "state":"queued","created_at":1765000000,
+                 "sweep":{"id":"1a2b3c4d","models":["NoctQ-V4","Krea2"],"shots":2,"idx":1,"n":4}}},
+               {"model":"NoctQ-V4","ok":true,"job":{"id":"job-125","model":"NoctQ-V4","kind":"image",
+                 "prompt":"a red fox in fresh snow","enhance":false,"params":{"size":"1024x1024"},
+                 "state":"queued","created_at":1765000001,
+                 "sweep":{"id":"1a2b3c4d","models":["NoctQ-V4","Krea2"],"shots":2,"idx":2,"n":4}}},
+               {"model":"Krea2","ok":false,"error":"'Krea2' reads no pictures"},
+               {"model":"Krea2","ok":false,"error":"'Krea2' reads no pictures"}]}""",
+            code = 201,
+        )
+
+        val swept = api.sweep(
+            GenSweepBody(
+                prompt = "a red fox in fresh snow",
+                params = mapOf("size" to JsonPrimitive("1024x1024")),
+                shots = 3,
+            ),
+        )
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/gen/sweep", request.target)
+        // Two samples would be left off the body as the route's own default; three is a departure.
+        assertEquals(
+            """{"prompt":"a red fox in fresh snow","params":{"size":"1024x1024"},"shots":3}""",
+            request.body?.utf8(),
+        )
+        assertEquals("1a2b3c4d", swept.body?.sweep)
+        assertEquals(listOf(true, true, false, false), swept.body?.results?.map { it.ok })
+        assertEquals("'Krea2' reads no pictures", swept.body?.results?.last()?.error)
+        // The queued rows carry the block that ties them to the rest of the fan-out, one row per shot.
+        assertEquals(1, swept.body?.results?.first()?.job?.sweep?.idx)
+        assertEquals(2, swept.body?.results?.get(1)?.job?.sweep?.idx)
+        assertEquals(4, swept.body?.results?.first()?.job?.sweep?.n)
+    }
+
+    // A sweep that queued nothing answers 400 rather than a 201 with no rows in it, so the reason is
+    // the call's refusal like any other.
+    @Test
+    fun `a sweep that queued nothing is a refusal`() = runTest {
+        answer("""{"detail":"'Krea2' reads no pictures"}""", code = 400)
+
+        val swept = api.sweep(GenSweepBody(prompt = "p"))
+
+        assertNull(swept.body)
+        assertEquals(PollFailure.Refused(400, "'Krea2' reads no pictures"), swept.failure)
     }
 
     // The three curation batches, each carrying the single id the sheet curates.

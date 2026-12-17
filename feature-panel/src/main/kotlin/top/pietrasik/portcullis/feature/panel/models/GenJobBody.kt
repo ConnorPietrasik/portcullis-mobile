@@ -70,7 +70,7 @@ data class GenJobBody (
 
     /* The job's pictures, each a base64 `data:` URL with its mime declared png/jpeg/webp (the bytes' magic must be one of the three too; the stored format comes from the bytes, not the declaration): at most 10 pictures, 16 MiB and 64 MP each. What they MEAN is the model's class: on an image model they are an EDIT's sources (the job goes to /v1/images/edits), on a video model they are the `mode`'s conditioning (i2v takes 1, fl2v 2, ref2v 1–9, v2v 0–9). */
     @SerialName(value = "images")
-    val images: kotlin.collections.List<kotlin.String?>? = null,
+    val images: kotlin.collections.List<kotlin.String>? = null,
 
     /* The FIRST picture's mask, in the same `data:` URL shape — declared png/webp (a jpeg mask decodes fully opaque and would change nothing). An image model only, and it needs that picture sent with it; its size must be the first picture's EXACTLY (radiance compares the two, it does not resample). */
     @SerialName(value = "mask")
@@ -82,7 +82,7 @@ data class GenJobBody (
 
     /* A v2v job's source clips as base64 `data:` URLs (mp4/webm, magic-checked; 32 MiB each, 1–3 clips). A video model only. */
     @SerialName(value = "clips")
-    val clips: kotlin.collections.List<kotlin.String?>? = null,
+    val clips: kotlin.collections.List<kotlin.String>? = null,
 
     /* A mark that `params.size` came from a client's auto-fit — the LARGEST frame the longest pass takes at the first picture's aspect, the reference pictures' and the prompt's rows charged, clamped to the model's largest image when known. Ask for the frame itself by sending the string fit as `params.size` and the server computes it; this field is a CLAIM, honored only when the size sent IS that fit (then the record's `size_origin` is fit), so it carries no trust. An image edit only; ignored with a `mask`. */
     @SerialName(value = "fit")
@@ -94,7 +94,7 @@ data class GenJobBody (
 
     /* Tag names for the gallery's filters — lowercase slugs (letters, digits and hyphens, ≤32; spaces fold to hyphens). Editable later through POST /api/gen/jobs/tags. */
     @SerialName(value = "tags")
-    val tags: kotlin.collections.List<kotlin.String?>? = null,
+    val tags: kotlin.collections.List<kotlin.String>? = null,
 
     /* Ask for the auto-tag post-pass: after the picture exists, a vision model SELECTS tags from the store's own vocabulary and the record carries them (plus `autotag.added`, which names what the pass contributed). Absent → the settings' default; images only — an explicit true on a video is a 400, and so is one whose target is misconfigured. Old pictures are never tagged unless they are MARKED (POST /api/gen/jobs/autotag). */
     @SerialName(value = "autotag")

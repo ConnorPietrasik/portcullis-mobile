@@ -29,6 +29,8 @@ import top.pietrasik.portcullis.feature.panel.models.GenPage
 import top.pietrasik.portcullis.feature.panel.models.GenSaveBody
 import top.pietrasik.portcullis.feature.panel.models.GenSavedResults
 import top.pietrasik.portcullis.feature.panel.models.GenSettingsSaved
+import top.pietrasik.portcullis.feature.panel.models.GenSweepBody
+import top.pietrasik.portcullis.feature.panel.models.GenSweepResults
 import top.pietrasik.portcullis.feature.panel.models.GenTaggedResults
 import top.pietrasik.portcullis.feature.panel.models.GenTagsBody
 import top.pietrasik.portcullis.feature.panel.models.GpuAssignBody
@@ -255,6 +257,15 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
      */
     suspend fun createGenJob(body: GenJobBody): Poll<GenJob> =
         post("gen/jobs", apiJson.encodeToString(GenJobBody.serializer(), body), GenJob.serializer())
+
+    /**
+     * The same ask to every image model the slots host, [GenSweepBody.shots] samples each.
+     *
+     * The answer is a row per (model, shot): a model the door refuses carries its own
+     * `error` there, and only a sweep that queued nothing at all answers 400.
+     */
+    suspend fun sweep(body: GenSweepBody): Poll<GenSweepResults> =
+        post("gen/sweep", apiJson.encodeToString(GenSweepBody.serializer(), body), GenSweepResults.serializer())
 
     /**
      * Pins or unpins [ids] for the gallery: a saved record is spared the store's count trim and the

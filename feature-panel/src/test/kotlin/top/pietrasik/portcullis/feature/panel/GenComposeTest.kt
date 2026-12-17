@@ -12,6 +12,8 @@ import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPrompt
 import top.pietrasik.portcullis.feature.panel.models.GenRowModel
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import top.pietrasik.portcullis.feature.panel.models.GenSweepBody
+import top.pietrasik.portcullis.feature.panel.models.GenSweepResults
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -286,6 +288,114 @@ class GenComposeTest {
         assertNull(bodyFor(view, video, ten))
     }
 
+    // ─────────────────────────── the sweep ───────────────────────────
+
+    // The sweep is the same ask with the model taken off, so it stands on the form's own gates: a
+    // blank prompt or a tag create would refuse stops it too.
+    @Test
+    fun `the sweep carries the create body's ask and no model`() {
+        val sweep = sweepFor(view, Draft(prompt = "a red fox in fresh snow", sweep = true))
+
+        // Two samples is the route's own default, so a field holding it is left off the body.
+        assertEquals(
+            """{"prompt":"a red fox in fresh snow","params":{"size":"1024x1024","seed":-1}}""",
+            wire(sweep),
+        )
+        assertEquals(2, sweep?.shots)
+        // A form that picked a model instead sweeps nothing, and the names it typed come along with it.
+        assertNull(sweepFor(view, Draft(prompt = "p")))
+        assertEquals(listOf("golden-hour"), sweepFor(view, Draft(prompt = "p", tags = "Golden Hour", sweep = true))?.tags)
+    }
+
+    // A sweep runs image models, and the draft can outlive a switch to one that is not: the class is
+    // read here rather than trusted from the screen, so a stale pick queues nothing of the sort.
+    @Test
+    fun `a sweep is text to picture on an image model`() {
+        assertNull(sweepFor(view, Draft(model = "Minimax-H3-T2V", prompt = "p", sweep = true)))
+        // Pictures aboard make it an edit fanned out, which is not what the sweep is for.
+        assertNull(sweepFor(view, Draft(prompt = "p", sweep = true), listOf("data:image/jpeg;base64,AA")))
+        // And it stands on the same doors as the create it came from.
+        assertNull(sweepFor(view, Draft(prompt = "  ", sweep = true)))
+        assertNull(sweepFor(view, Draft(prompt = "p", tags = "fox!!", sweep = true)))
+    }
+
+    // The frame is what makes the comparison honest: a typed size goes to every model as typed, and
+    // the sample count is the route's own floor rather than a cap.
+    @Test
+    fun `the sweep's frame and sample count ride as the form holds them`() {
+        val typed = sweepFor(view, Draft(prompt = "p", size = "1344x768", seed = "42", sweep = true, shots = "3"))
+
+        assertEquals(
+            """{"prompt":"p","params":{"size":"1344x768","seed":42},"shots":3}""",
+            wire(typed),
+        )
+        // A size the gate refuses goes out as typed for the route's own refusal to name.
+        assertEquals(JsonPrimitive("banana"), sweepFor(view, Draft(prompt = "p", size = "banana", sweep = true))
+            ?.params?.get("size"))
+    }
+
+    // A sweep that queued some of its rows answers 201, so the confirmation counts the rows and the
+    // refusals come back as lines rather than as a failure of the call. The server answers one row
+    // per (model, shot), so two models at two shots come back as four rows.
+    @Test
+    fun `a sweep's answer counts the rows it queued and keeps the refusals`() {
+        val answer = apiJson.decodeFromString(
+            GenSweepResults.serializer(),
+            """{"sweep":"1a2b3c4d","models":["NoctQ-V4","Krea2"],"shots":2,"results":[
+               {"model":"NoctQ-V4","ok":true},
+               {"model":"NoctQ-V4","ok":true},
+               {"model":"Krea2","ok":false,"error":"'Krea2' reads no pictures"},
+               {"model":"Krea2","ok":false,"error":"'Krea2' reads no pictures"}]}""",
+        )
+
+        val swept = answer.sent("a red fox in fresh snow") as Sent.Sweep
+
+        assertEquals("1a2b3c4d", swept.id)
+        assertEquals("a red fox in fresh snow", swept.prompt)
+        assertEquals(2, swept.made)
+        assertEquals(4, swept.planned)
+        // Both of Krea2's shots were refused with the same words, so one line names the one model that
+        // failed rather than a count that would read as two.
+        assertEquals(listOf("'Krea2' reads no pictures"), swept.refused)
+    }
+
+    // The picker offers the sweep only where there is something to sweep, and reads the operator's
+    // image purpose rather than whatever sorts first.
+    @Test
+    fun `an image model is what a sweep would queue on`() {
+        assertEquals("NoctQ-V4", imageModel(view))
+        val videoOnly = view.copy(
+            models = view.models.filterValues { it.kind == GenModelInfo.Kind.video },
+            purposes = emptyMap(),
+        )
+        assertNull(imageModel(videoOnly))
+        assertEquals("Krea2", imageModel(view.copy(purposes = mapOf("image" to "Krea2"))))
+        // A purpose naming a video model is not an image model to sweep on.
+        assertEquals("Krea2", imageModel(view.copy(purposes = mapOf("image" to "Minimax-H3-T2V"))))
+    }
+
+    @Test
+    fun `the sample count is gated the way the route gates it`() {
+        assertTrue(shotsTyped("1"))
+        assertTrue(shotsTyped("12"))
+        assertFalse(shotsTyped("0"))
+        assertFalse(shotsTyped("-1"))
+        assertFalse(shotsTyped("1.5"))
+        assertFalse(shotsTyped("abc"))
+        assertFalse(shotsTyped(""))
+    }
+
+    // The model row counts the samples, so a field the route will not take has to read as a number
+    // there too rather than reaching a %d as text.
+    @Test
+    fun `the sample count reads as a number whatever the field holds`() {
+        assertEquals(2, shotsOf("2"))
+        assertEquals(3, shotsOf(" 3 "))
+        assertEquals(0, shotsOf("abc"))
+        assertEquals(0, shotsOf(""))
+        assertEquals(0, shotsOf("1.5"))
+    }
+
     // ─────────────────────────── the frames ───────────────────────────
 
     // A size carried over from the other class keeps its shape where this ladder has one.
@@ -440,6 +550,9 @@ class GenComposeTest {
     }
 
     private fun wire(body: GenJobBody?): String = apiJson.encodeToString(GenJobBody.serializer(), requireNotNull(body))
+
+    private fun wire(body: GenSweepBody?): String =
+        apiJson.encodeToString(GenSweepBody.serializer(), requireNotNull(body))
 
     private fun fixture(name: String): String =
         requireNotNull(javaClass.getResourceAsStream("/panel/$name")).readBytes().decodeToString()

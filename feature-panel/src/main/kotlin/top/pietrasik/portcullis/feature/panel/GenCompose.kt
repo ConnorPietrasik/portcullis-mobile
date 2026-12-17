@@ -48,6 +48,8 @@ import top.pietrasik.portcullis.feature.panel.models.GenModelInfo
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenRowModel
 import top.pietrasik.portcullis.feature.panel.models.GenSlot
+import top.pietrasik.portcullis.feature.panel.models.GenSweepBody
+import top.pietrasik.portcullis.feature.panel.models.GenSweepResults
 
 /**
  * The composer: a prompt and a frame, queued as a job.
@@ -88,8 +90,9 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
                 } else {
                     val info = view.models.getValue(model)
                     val attached = if (takesPictures(info)) attachments.items else emptyList()
+                    val pictures = attached.map { it.dataUrl }
                     Slab(Modifier.fillMaxWidth()) {
-                        ModelRow(view, model, draft)
+                        ModelRow(view, model, draft, attached.isNotEmpty())
                         OutlinedTextField(
                             value = draft.value.prompt,
                             onValueChange = { draft.value = draft.value.copy(prompt = it) },
@@ -117,7 +120,13 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
                         Autotag(view, model, draft)
                         Keep(draft)
                     }
-                    SendRow(api, send, draft, bodyFor(view, draft.value, attached.map { it.dataUrl }, attachments.mask?.dataUrl))
+                    SendRow(
+                        api = api,
+                        send = send,
+                        draft = draft,
+                        body = bodyFor(view, draft.value, pictures, attachments.mask?.dataUrl),
+                        sweep = sweepFor(view, draft.value, pictures),
+                    )
                 }
             }
         }
@@ -140,28 +149,89 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
     }
 }
 
-/** The model to queue on, and the picker for another. */
+/**
+ * The model to queue on, and the picker for another.
+ *
+ * The sweep is one of the picker's answers because it answers the same question — which model this
+ * prompt goes to. [Draft.model] rides along under it and prices the frame every model is sent, so the
+ * picker still lists the fleet as well.
+ */
 @Composable
-private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft>) {
+private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft>, attached: Boolean) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    ValueRow(stringResource(R.string.gen_compose_model), model) { picking = true }
+    val image = view.models.count { it.value.kind == GenModelInfo.Kind.image }
+    val sweeping = draft.value.sweep
+
+    ValueRow(
+        stringResource(R.string.gen_compose_model),
+        if (sweeping) stringResource(R.string.gen_compose_sweep_value, image, shotsOf(draft.value.shots)) else model,
+    ) { picking = true }
+
+    // The count is the sweep's own, so it sits with the answer rather than down by the queue.
+    if (sweeping && !attached) {
+        NumberField(R.string.gen_compose_shots, draft.value.shots, KeyboardType.Number) {
+            draft.value = draft.value.copy(shots = it)
+        }
+        // Unlike a seed or a length, blank is not the route's default here: it wants a count, so an
+        // emptied field says so rather than leaving the queue dark without a reason.
+        if (!shotsTyped(draft.value.shots)) {
+            Footnote(stringResource(R.string.gen_compose_shots_gate), Tone.Crit)
+        }
+    } else if (sweeping) {
+        Footnote(stringResource(R.string.gen_compose_sweep_needs_text), Tone.Warn)
+    }
 
     if (picking) {
+        val options = buildList {
+            // Offered only where there is something to sweep: the fleet's image models.
+            if (imageModel(view) != null) add(stringResource(R.string.gen_compose_model_sweep) to SWEEP)
+            view.models.toSortedMap().forEach { (name, info) -> add("$name · ${info.kind.value}" to name) }
+        }
         Choices(
             title = stringResource(R.string.gen_compose_model),
-            chosen = model,
-            options = view.models.toSortedMap().map { (name, info) -> "$name · ${info.kind.value}" to name },
+            chosen = if (sweeping) SWEEP else model,
+            options = options,
             onPick = {
                 val held = draft.value
-                val kind = view.models.getValue(it).kind
-                val now = view.models.getValue(model).kind
-                draft.value = held.copy(model = it, size = if (kind == now) held.size else refit(held.size, kind))
+                if (it == SWEEP) {
+                    // The fan-out runs image models, so a video model's frame does not carry over with
+                    // it: move to one of theirs rather than leaving a sweep the route would refuse.
+                    val next = if (view.models.getValue(model).kind == GenModelInfo.Kind.image) model
+                    else imageModel(view) ?: model
+                    draft.value = held.copy(
+                        sweep = true,
+                        model = next,
+                        size = if (next == model) held.size else refit(held.size, GenModelInfo.Kind.image),
+                    )
+                } else {
+                    val kind = view.models.getValue(it).kind
+                    draft.value = held.copy(
+                        model = it,
+                        sweep = false,
+                        size = if (kind == view.models.getValue(model).kind) held.size
+                        else refit(held.size, kind),
+                    )
+                }
                 picking = false
             },
             onDismiss = { picking = false },
         )
     }
 }
+
+/**
+ * An image model to queue on, for a pick that is a video model's: the operator's image purpose first,
+ * then whatever they host. Null when nothing is hosted, which is no sweep at all.
+ */
+internal fun imageModel(view: GenOverview): String? =
+    view.purposes["image"]?.takeIf { view.models[it]?.kind == GenModelInfo.Kind.image }
+        ?: view.models.keys.sorted().firstOrNull { view.models.getValue(it).kind == GenModelInfo.Kind.image }
+
+/**
+ * The picker's value for the sweep, which no model's name is: it is not a model, and the row it stands
+ * for is the fleet's whole set of them.
+ */
+private const val SWEEP = "\u0000sweep"
 
 /** The size, the frames one class offers, what the fleet makes of it, and a video's length. */
 @Composable
@@ -412,9 +482,27 @@ private fun Keep(draft: MutableState<Draft>) {
     }
 }
 
-/** The queue, and what the last attempt came back saying. */
+/**
+ * The queue, and what the last attempt came back saying.
+ *
+ * The sweep is what the model row picked, so it picks the call here too: a sweep the form cannot
+ * build leaves the queue dark rather than queueing one job instead.
+ */
 @Composable
-private fun SendRow(api: PanelApi, send: Send, draft: MutableState<Draft>, body: GenJobBody?) {
+private fun SendRow(api: PanelApi, send: Send, draft: MutableState<Draft>, body: GenJobBody?, sweep: GenSweepBody?) {
+    val prompt = draft.value.prompt.trim()
+    val queue: (suspend () -> Poll<Sent>)? = when {
+        draft.value.sweep -> sweep?.let { fan -> {
+            val answer = api.sweep(fan)
+            Poll(answer.body?.sent(prompt), answer.failure)
+        } }
+
+        else -> body?.let { queued -> {
+            val answer = api.createGenJob(queued)
+            Poll(answer.body?.let { Sent.Job(prompt, it.id) }, answer.failure)
+        } }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -423,16 +511,25 @@ private fun SendRow(api: PanelApi, send: Send, draft: MutableState<Draft>, body:
         Option(
             stringResource(if (send.busy) R.string.gen_compose_queueing else R.string.gen_compose_queue),
             chosen = false,
-            enabled = body != null && !send.busy,
+            enabled = queue != null && !send.busy,
         ) {
-            body?.let { queued -> send.run(draft.value.prompt.trim()) { api.createGenJob(queued) } }
+            queue?.let { ask -> send.run(ask) }
         }
     }
 
-    val queued = send.queued
+    val landed = send.sent
     // A confirmation belongs to the prompt it was raised by, not to whatever has since been typed.
-    if (queued != null && queued.prompt == draft.value.prompt.trim()) {
-        Footnote(stringResource(R.string.gen_compose_queued, queued.id), Tone.Fine)
+    if (landed != null && landed.prompt == prompt) {
+        when (landed) {
+            is Sent.Job -> Footnote(stringResource(R.string.gen_compose_queued, landed.id), Tone.Fine)
+            is Sent.Sweep -> {
+                Footnote(
+                    stringResource(R.string.gen_compose_swept, landed.made, landed.planned, landed.id),
+                    Tone.Fine,
+                )
+                landed.refused.forEach { Footnote(it, Tone.Crit) }
+            }
+        }
     }
     send.failure?.let {
         Footnote(
@@ -442,6 +539,38 @@ private fun SendRow(api: PanelApi, send: Send, draft: MutableState<Draft>, body:
         )
     }
 }
+
+/** What a queue landed on, and the prompt it was raised by. */
+internal sealed interface Sent {
+    val prompt: String
+
+    /** One record queued on its own. */
+    data class Job(override val prompt: String, val id: String) : Sent
+
+    /** A fan-out under the sweep's [id]: [made] of its [planned] rows queued, and one line per model
+     *  the door refused along the way. */
+    data class Sweep(
+        override val prompt: String,
+        val id: String,
+        val made: Int,
+        val planned: Int,
+        val refused: List<String>,
+    ) : Sent
+}
+
+/** One line per refused model: every shot of a model the door turned away says the same thing, so a
+ *  count would read as though more models had failed than did. Capped, as [refusalLines] caps. */
+internal fun GenSweepResults.sent(prompt: String): Sent = Sent.Sweep(
+    prompt = prompt,
+    id = sweep,
+    made = results.count { it.ok },
+    planned = results.size,
+    refused = results.filterNot { it.ok }.mapNotNull { it.error?.takeIf(String::isNotBlank) }
+        .distinct()
+        .take(Refusals),
+)
+
+private const val Refusals = 3
 
 /** A field the server reads as a number: a seed, or a clip's length. */
 @Composable
@@ -479,26 +608,24 @@ private class Send {
     /** The last attempt's refusal, which is the server's own words about what it would not take. */
     val failure: PollFailure? get() = _failure.value
 
-    private val _queued = mutableStateOf<Queued?>(null)
+    private val _sent = mutableStateOf<Sent?>(null)
 
-    /** What the last queue landed on, and the prompt it was raised by. */
-    val queued: Queued? get() = _queued.value
+    /** What the last queue landed on. */
+    val sent: Sent? get() = _sent.value
 
-    fun run(prompt: String, call: suspend () -> Poll<GenJob>) {
+    fun run(call: suspend () -> Poll<Sent>) {
         if (_busy.value) return
         _busy.value = true
         _failure.value = null
-        _queued.value = null
+        _sent.value = null
         scope.launch {
             val answer = call()
             _busy.value = false
             _failure.value = answer.failure
-            answer.body?.let { _queued.value = Queued(it.id, prompt) }
+            answer.body?.let { _sent.value = it }
         }
     }
 }
-
-private class Queued(val id: String, val prompt: String)
 
 // ─────────────────────────── what the composer would send ───────────────────────────
 
@@ -525,6 +652,10 @@ internal data class Draft(
     val autotag: Boolean? = null,
     /** Queue it pinned: a saved record outlives the store's count trim and the age GC. */
     val saved: Boolean = false,
+    /** Fan the prompt out to every image model instead of queueing it on one. */
+    val sweep: Boolean = false,
+    /** Samples per model in a sweep, as typed; the route wants at least 1. */
+    val shots: String = "2",
 )
 
 /** Pending edits as a string, so a rotation restores them rather than resetting the form. */
@@ -617,6 +748,33 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
         tags = tags.takeIf(List<String>::isNotEmpty),
         saved = draft.saved,
         params = params,
+    )
+}
+
+/**
+ * The body the sweep route takes, or null where the form is not asking for a sweep.
+ *
+ * The class and [bodyFor]'s gates are read here rather than trusted from the screen, so a pick that
+ * outlived a switch to a video model queues nothing. The body's `model` field stays at its inert
+ * default — the route's own list of image models decides — and the frame goes to all of them as typed.
+ */
+internal fun sweepFor(view: GenOverview, draft: Draft, images: List<String> = emptyList()): GenSweepBody? {
+    if (!draft.sweep || images.isNotEmpty()) return null
+    val model = resolveModel(view, draft.model) ?: return null
+    if (view.models.getValue(model).kind != GenModelInfo.Kind.image) return null
+    if (!shotsTyped(draft.shots)) return null
+
+    val job = bodyFor(view, draft) ?: return null
+    return GenSweepBody(
+        prompt = job.prompt,
+        negativePrompt = job.negativePrompt,
+        enhance = job.enhance,
+        enhanceVariant = job.enhanceVariant,
+        params = job.params,
+        saved = job.saved,
+        tags = job.tags,
+        autotag = job.autotag,
+        shots = shotsOf(draft.shots),
     )
 }
 
@@ -762,6 +920,12 @@ internal fun secondsTyped(seconds: String): Boolean {
     val held = seconds.trim().toDoubleOrNull() ?: return false
     return held > 0.0 && held.isFinite()
 }
+
+/** Whether the sweep would take this sample count as typed: a whole number, 1 or more. */
+internal fun shotsTyped(shots: String): Boolean = shotsOf(shots) >= 1
+
+/** The sample count as a number, and 0 where the field is not one yet — the model row's count reads it. */
+internal fun shotsOf(shots: String): Int = shots.trim().toIntOrNull() ?: 0
 
 /** The two sides of a WxH, read the way the store prices one — any separator, any spacing. */
 private fun sides(size: String): Pair<Int, Int>? = Sides.matchEntire(size)?.destructured?.let { (w, h) ->

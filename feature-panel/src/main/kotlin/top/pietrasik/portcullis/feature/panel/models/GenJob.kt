@@ -57,6 +57,7 @@ import kotlinx.serialization.Contextual
  * @param saved
  * @param tags
  * @param autotag
+ * @param sweep
  */
 @Serializable
 
@@ -135,7 +136,10 @@ data class GenJob (
     val tags: kotlin.collections.List<kotlin.String>? = null,
 
     @SerialName(value = "autotag")
-    val autotag: GenAutotag? = null
+    val autotag: GenAutotag? = null,
+
+    @SerialName(value = "sweep")
+    val sweep: GenSweep? = null
 
 ) {
 

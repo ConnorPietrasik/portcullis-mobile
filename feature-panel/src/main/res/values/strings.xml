@@ -122,6 +122,7 @@
     <string name="gen_label_month">30d</string>
     <string name="gen_label_all">all time</string>
     <string name="gen_ago">%1$s ago</string>
+    <string name="gen_sweep_row">sweep %1$d/%2$d</string>
 
     <string name="gen_select_chosen">%1$d chosen</string>
     <string name="gen_select_all">all</string>
@@ -183,9 +184,15 @@
     <string name="gen_compose_tags_gate">create refuses that — letters, digits and hyphens, at most 32.</string>
     <string name="gen_compose_autotag">auto-tag</string>
     <string name="gen_compose_keep">keep</string>
+    <string name="gen_compose_model_sweep">sweep · every image model</string>
+    <string name="gen_compose_sweep_value">sweep %1$d×%2$d</string>
+    <string name="gen_compose_sweep_needs_text">A sweep is text to picture — drop the pictures to sweep.</string>
+    <string name="gen_compose_shots">samples per model</string>
+    <string name="gen_compose_shots_gate">the sweep wants a whole number of samples, 1 or more.</string>
     <string name="gen_compose_queue">queue</string>
     <string name="gen_compose_queueing">queueing…</string>
     <string name="gen_compose_queued">Queued %1$s.</string>
+    <string name="gen_compose_swept">Swept %1$d of %2$d · %3$s.</string>
     <string name="gen_compose_add_pictures">add pictures</string>
     <string name="gen_compose_reading">reading…</string>
     <string name="gen_compose_drop">tap a picture to drop it</string>

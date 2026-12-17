@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
+import top.pietrasik.portcullis.feature.panel.models.GenSweep
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -96,6 +98,8 @@ internal fun GallerySection(
     var curating by rememberSaveable { mutableStateOf<String?>(null) }
     var tagging by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
+    // The search box and a card's sweep mark ask the same question, so both go through one door.
+    val search: (String) -> Unit = { query = it; typed = it }
     val since = remember(reach) { reach.cutoff() }
     val batch = remember { Batch() }
     val context = LocalContext.current
@@ -155,7 +159,7 @@ internal fun GallerySection(
         if (open) {
             FilterRow(overview?.counts, filter) { filter = it }
             ReachRow(reach) { reach = it }
-            Search(overview?.tags.orEmpty(), typed, onType = { typed = it }, onCommit = { query = it; typed = it })
+            Search(overview?.tags.orEmpty(), typed, onType = { typed = it }, onCommit = search)
 
             // A search the route cannot parse answers 400 naming the position, and the window it
             // refused is still on screen — so the reason goes under the field, not in its place.
@@ -195,6 +199,7 @@ internal fun GallerySection(
                         // not open the one under the thumb.
                         onOpen = { id -> if (choosing.active) choosing.toggle(id) else viewing = id },
                         onChoose = choosing::press,
+                        onSweep = { id -> if (!choosing.active) search("$SWEEP_FILTER$id") },
                     )
                 }
             }
@@ -470,6 +475,7 @@ private fun Cards(
     held: List<String>,
     onOpen: (String) -> Unit,
     onChoose: (String) -> Unit,
+    onSweep: (String) -> Unit,
 ) {
     jobs.chunked(PerRow).forEach { row ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter)) {
@@ -483,6 +489,7 @@ private fun Cards(
                     modifier = Modifier.weight(1f),
                     onOpen = { onOpen(job.id) },
                     onChoose = { onChoose(job.id) },
+                    onSweep = onSweep,
                 )
             }
             // An odd card out keeps its neighbour's width rather than the whole row's.
@@ -508,6 +515,7 @@ private fun Card(
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onChoose: () -> Unit,
+    onSweep: (String) -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val haptics = LocalHapticFeedback.current
@@ -596,11 +604,26 @@ private fun Card(
             // starting with its own separator.
             moved?.let { Footnote(stringResource(R.string.gen_ago, it)) }
             Footnote(listOfNotNull(job.model, job.slot).joinToString(" · "))
+            job.sweep?.let { SweepMark(it, onSweep) }
             TagChips(job)
             Pass(job)
             job.error?.takeIf(String::isNotBlank)?.let { Footnote(it, Tone.Crit) }
         }
     }
+}
+
+/**
+ * Which row of a sweep this card is, and a tap that narrows the gallery to its sweep.
+ *
+ * A sweep's rows are otherwise indistinguishable from one another's, and reading them side by side is
+ * the point of queuing them together.
+ */
+@Composable
+private fun SweepMark(sweep: GenSweep, onPick: (String) -> Unit) {
+    Chip(
+        stringResource(R.string.gen_sweep_row, sweep.idx, sweep.n),
+        Modifier.clickable(interactionSource = null, indication = ripple()) { onPick(sweep.id) },
+    )
 }
 
 /** The tick a chosen card wears, on a disc so it reads over a bright picture. */
@@ -815,6 +838,9 @@ private const val Scrim = 0.45f
 private const val STAR = "★"
 private const val TICK = "✓"
 private const val CLOSE = "✕"
+
+/** The query qualifier that scopes the history to one sweep — `gen_jobs.QUERY_QUALIFIERS`' own. */
+private const val SWEEP_FILTER = "sweep:"
 
 /** A stamped name per archive — one already taken in Downloads lands as a MediaStore rename. */
 private fun archiveName(): String =
