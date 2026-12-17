@@ -10,15 +10,13 @@ import android.provider.MediaStore
 import android.util.Base64
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
+import kotlin.math.floor
+import kotlin.math.sqrt
 
 /** create's own gates on a picture: magic-checked format, 16 MiB, 64 MP. Mirrored so a picture
  *  that would be refused at submit is shrunk here instead. */
 const val CREATE_MAX_BYTES = 16L * 1024 * 1024
 const val CREATE_MAX_PIXELS = 64_000_000L
-
-/** The decode budget for a re-encode: a full-gate decode would ask for a quarter of a gigabyte of
- *  bitmap. Pictures under the gates are never decoded at all — their bytes ride as picked. */
-private const val DECODE_MAX_PIXELS = 16_000_000L
 
 private const val QUALITY = 90
 private const val QUALITY_FLOOR = 40
@@ -47,24 +45,27 @@ fun probe(context: Context, uri: Uri): Probe? {
 
 /**
  * Prepares [uri] for a create body: as picked when create would take it, a JPEG re-encoded when it
- * would not — an odd format, an oversized picture, one past [maxSide] or one carrying an EXIF
+ * would not — past [maxPx] of area, past create's gates, an odd format, or carrying an EXIF
  * rotation — so the dimensions reported are the ones that ride.
+ *
+ * [maxPx] is a picture AREA, so the scale comes from the area and the aspect stands. Quality is
+ * left alone: only the bytes over create's gate are spent, stepping down from [QUALITY].
  */
-fun prepare(context: Context, uri: Uri, maxSide: Int? = null): Prepared? {
+fun prepare(context: Context, uri: Uri, maxPx: Long): Prepared? {
     val data = read(context, uri) ?: return null
     val (width, height) = bounds(data) ?: return null
     val mime = sniffMime(data)
-    val long = maxOf(width, height)
+    val pixels = width.toLong() * height
     val orientation = exifOrientation(context, uri)
-    val over = data.size > CREATE_MAX_BYTES || width.toLong() * height > CREATE_MAX_PIXELS ||
-        (maxSide != null && long > maxSide)
+    val over = pixels > minOf(maxPx, CREATE_MAX_PIXELS) || data.size > CREATE_MAX_BYTES
     if (mime != null && !over && orientation == ExifInterface.ORIENTATION_NORMAL) {
         return Prepared(mime, data, width, height)
     }
-    var sample = sampleFor(width, height, DECODE_MAX_PIXELS)
-    if (maxSide != null) while (long / (sample * 2) >= maxSide) sample *= 2
-    val bitmap = decode(data, sample)?.let { upright(it, orientation) } ?: return null
-    val fitted = if (maxSide == null) bitmap else fit(bitmap, maxSide)
+    // Four times the target, so the sample decodes near it; landing a hair under the target
+    // costs a few pixels and is fine.
+    val bitmap = decode(data, sampleFor(width, height, maxPx * 4))?.let { upright(it, orientation) }
+        ?: return null
+    val fitted = fitArea(bitmap, maxPx)
     val jpeg = jpeg(fitted, CREATE_MAX_BYTES) ?: run { fitted.recycle(); return null }
     val prepared = Prepared("image/jpeg", jpeg, fitted.width, fitted.height)
     fitted.recycle()
@@ -89,18 +90,24 @@ fun shrink(context: Context, uri: Uri, maxEdge: Int): Prepared? {
     return prepared
 }
 
-/** [bitmap] scaled so its long side is at most [maxEdge], exactly; the input is recycled when the
- *  result is a new bitmap. */
+/** [bitmap] scaled so its long side is at most [maxEdge], exactly. */
 private fun fit(bitmap: Bitmap, maxEdge: Int): Bitmap {
     val long = maxOf(bitmap.width, bitmap.height)
     if (long <= maxEdge) return bitmap
     val factor = maxEdge.toFloat() / long
-    val out = Bitmap.createScaledBitmap(
-        bitmap,
-        maxOf(1, Math.round(bitmap.width * factor)),
-        maxOf(1, Math.round(bitmap.height * factor)),
-        true,
-    )
+    return at(bitmap, maxOf(1, Math.round(bitmap.width * factor)), maxOf(1, Math.round(bitmap.height * factor)))
+}
+
+/** [bitmap] scaled so its area is at most [maxPx], the aspect kept. */
+private fun fitArea(bitmap: Bitmap, maxPx: Long): Bitmap {
+    val (width, height) = fitSides(bitmap.width, bitmap.height, maxPx)
+    return at(bitmap, width, height)
+}
+
+/** [bitmap] at [width]x[height]; the input is recycled when that is a new bitmap. */
+private fun at(bitmap: Bitmap, width: Int, height: Int): Bitmap {
+    if (width == bitmap.width && height == bitmap.height) return bitmap
+    val out = Bitmap.createScaledBitmap(bitmap, width, height, true)
     if (out != bitmap) bitmap.recycle()
     return out
 }
@@ -147,6 +154,20 @@ internal fun sampleFor(width: Int, height: Int, budget: Long): Int {
     var sample = 1
     while ((width.toLong() / sample) * (height.toLong() / sample) > budget) sample *= 2
     return sample
+}
+
+/**
+ * [width]x[height] brought down to [maxPx] of area, or left as it stands when it is already
+ * inside — a picture is never scaled up to fill a target.
+ *
+ * Both sides floor, so the result is at or under [maxPx] and never a pixel over it.
+ */
+internal fun fitSides(width: Int, height: Int, maxPx: Long): Pair<Int, Int> {
+    val pixels = width.toLong() * height
+    if (pixels <= maxPx) return width to height
+    val factor = sqrt(maxPx.toDouble() / pixels)
+    val scaled = { side: Int -> maxOf(1, floor(side * factor).toInt()) }
+    return scaled(width) to scaled(height)
 }
 
 // ─────────────────────────── the decoding ───────────────────────────

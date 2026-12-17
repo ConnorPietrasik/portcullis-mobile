@@ -42,6 +42,11 @@ private const val PICK_MAX = 10
 private const val IMAGE_CAP = 10
 private const val VIDEO_CAP = 9
 
+/** The largest picture NoctQ-V4 makes, in pixels — gen_jobs' `max_px`, which radiance answers a
+ *  request over with a 400. Stands for a video's conditioning pictures too, none of which
+ *  declares a `max_px` of its own. */
+private const val SOURCE_MAX_PX = 4_300_800L
+
 /** The conditioning modes a video reads pictures under. v2v is absent: it conditions on clips,
  *  which this composer does not send. */
 internal const val MODE_FIRST = "i2v"
@@ -131,7 +136,8 @@ internal class Attachments {
     }
 
     /** Adds [picks] whole: a batch past the room left is refused rather than trimmed. Each is
-     *  prepared past [SideMax], so the frame any of them gives can be sent as typed. */
+     *  scaled to [SOURCE_MAX_PX], so what rides is a picture the model can draw and create will
+     *  take. */
     suspend fun add(context: Context, picks: List<Uri>, cap: Int) {
         busy = true
         missed = 0
@@ -143,7 +149,7 @@ internal class Attachments {
         }
         val read = withContext(Dispatchers.IO) {
             picks.mapNotNull { uri ->
-                runCatching { prepare(context, uri, SideMax) }.getOrNull()
+                runCatching { prepare(context, uri, SOURCE_MAX_PX) }.getOrNull()
                     // Past create's byte gate nothing would ride, so the pick counts as missed.
                     ?.takeIf { it.bytes <= CREATE_MAX_BYTES }
                     ?.let { Attachment(uri, it) }
@@ -166,9 +172,10 @@ internal class Attachments {
  * The pictures a job carries, and the picker that fills them.
  *
  * An image model reads them as an edit's sources; a video model conditions on them. The system
- * picker needs no permission — it hands back only what was chosen — and each pick is read and
- * shrunk at the door, so what rides is always under create's gates. The row itself stands only
- * where [takesPictures] says create would take them, and the painter stands where [takesMasks] does.
+ * picker needs no permission — it hands back only what was chosen — and each pick is read at the
+ * door, so what rides is always inside both [SOURCE_MAX_PX] and create's gates. The row itself
+ * stands only where [takesPictures] says create would take them, and the painter stands where
+ * [takesMasks] does.
  */
 @Composable
 internal fun Pictures(info: GenModelInfo, attachments: Attachments, images: ImageLoader, onPaint: () -> Unit) {
