@@ -103,7 +103,7 @@ internal fun CurationSheet(
                     }
                 }
 
-                AddTag(job, vocab, curate, retag)
+                AddTag(job.tags.orEmpty(), vocab, busy = curate.busy) { add -> retag(add, emptyList()) }
                 AutotagMark(job, target, curate) {
                     curate.run(onEdited, { api.autotagGenJobs(listOf(job.id)) }) { answer ->
                         val pass = answer.body?.results?.singleOrNull()
@@ -124,13 +124,15 @@ internal fun CurationSheet(
 
 /**
  * A name to add, with the store's vocabulary to pick from.
+ *
+ * [carried] is what the job or the select already has, so the suggestions narrow to names it does
+ * not have.
  */
 @Composable
-private fun AddTag(job: GenJobCard, vocab: Map<String, Int>, curate: Curate, retag: (List<String>, List<String>) -> Unit) {
-    val tags = job.tags.orEmpty()
-    var typed by remember(job.id) { mutableStateOf("") }
+internal fun AddTag(carried: List<String>, vocab: Map<String, Int>, busy: Boolean, onAdd: (List<String>) -> Unit) {
+    var typed by remember { mutableStateOf("") }
     val name = normTag(typed)
-    val open = !curate.busy
+    val open = !busy
 
     OutlinedTextField(
         value = typed,
@@ -151,16 +153,16 @@ private fun AddTag(job: GenJobCard, vocab: Map<String, Int>, curate: Curate, ret
         enabled = open && tagTyped(name),
         onClick = {
             typed = ""
-            retag(listOf(name), emptyList())
+            onAdd(listOf(name))
         },
     )
     // The suggestions are the store's own vocabulary, most used first, and typing narrows them.
-    tagSuggestions(tags, vocab, typed).take(Suggestions).chunked(TagsPerRow).forEach { row ->
+    tagSuggestions(carried, vocab, typed).take(Suggestions).chunked(TagsPerRow).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             row.forEach { tag ->
-                Option(tag, chosen = false, enabled = !curate.busy) {
+                Option(tag, chosen = false, enabled = open) {
                     typed = ""
-                    retag(listOf(tag), emptyList())
+                    onAdd(listOf(tag))
                 }
             }
         }

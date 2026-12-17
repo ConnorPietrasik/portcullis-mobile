@@ -1,5 +1,4 @@
 Add V2V edit
-Tap and hold to do a multi-image select in gen gallery
 Add auto-resize for images too big (keep maximum quality but shrink dimensions to fit)
 Add most of Servitor
 Add the browser parts of Servitor

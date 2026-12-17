@@ -123,6 +123,15 @@
     <string name="gen_label_all">all time</string>
     <string name="gen_ago">%1$s ago</string>
 
+    <string name="gen_select_chosen">%1$d chosen</string>
+    <string name="gen_select_all">all</string>
+    <string name="gen_select_keep">keep</string>
+    <string name="gen_select_unkeep">unkeep</string>
+    <plurals name="gen_select_delete_ask">
+        <item quantity="one">Delete this one? A finished picture loses its record and its files; one still running is canceled and stays as history.</item>
+        <item quantity="other">Delete these %1$d? A finished picture loses its record and its files; one still running is canceled and stays as history.</item>
+    </plurals>
+
     <string name="gen_view_tags">tags</string>
     <string name="gen_view_download">download</string>
     <string name="gen_view_download_failed">The download did not land.</string>

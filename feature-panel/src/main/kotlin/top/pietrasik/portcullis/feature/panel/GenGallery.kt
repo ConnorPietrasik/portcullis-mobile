@@ -4,10 +4,12 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,12 +18,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +38,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +61,8 @@ import top.pietrasik.portcullis.feature.panel.models.GenJobCard
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
 import top.pietrasik.portcullis.feature.panel.models.GenPage
 import java.math.BigDecimal
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -83,13 +94,20 @@ internal fun GallerySection(
     var query by rememberSaveable { mutableStateOf("") }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var curating by rememberSaveable { mutableStateOf<String?>(null) }
+    var tagging by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
     val since = remember(reach) { reach.cutoff() }
+    val batch = remember { Batch() }
+    val context = LocalContext.current
+    val zip = remember(api) { Download(context.applicationContext) }
 
-    // The cursors belong to the question that minted them, so a new filter, window or search starts a
-    // fresh walk rather than resuming one into a page it does not belong to.
+    // The cursors belong to the question that minted them, so a new filter, window or search starts
+    // a fresh walk rather than resuming one into a page it does not belong to — and the select with
+    // it, since its ids are the page's.
     var walk by rememberSaveable(filter, reach, query, stateSaver = WalkSaver) { mutableStateOf(Walk()) }
 
     val asked = Question(filter, since, listed, walk.cursor, query)
+    val choosing = rememberSaveable(asked, saver = SelectionSaver) { Selection() }
     val page = polled(api, open, asked) { genJobs(filter, since, listed, walk.cursor, query) }
     RefusalEffect(page.value.failure, onSessionGone)
 
@@ -100,6 +118,35 @@ internal fun GallerySection(
     var stepped by remember(filter, reach, query) { mutableStateOf<Walk?>(null) }
     val step: (Walk) -> Unit = { stepped = it; walk = it }
     val restore = rememberCoroutineScope()
+
+    RefusalEffect(batch.refusal, onSessionGone)
+    RefusalEffect(zip.failure, onSessionGone)
+
+    // What the select is on, in the page's own order.
+    val held = choosing.ids
+    val chosen = page.value.body?.jobs.orEmpty().filter { it.id in held }
+    val all = page.value.body?.jobs.orEmpty().map { it.id }
+
+    // A batch's answers land on the page the poll writes, and only the ids the call set out with
+    // leave the select — a select made while the call was out is left alone. What the route refused
+    // stays chosen, so the refusal is still beside the cards it is about.
+    val settle: (List<String>, List<Fix>) -> Unit = { acted, fixes ->
+        page.value.body?.let { body ->
+            page.adopt(body.settled(fixes))
+            val refused = fixes.filterIsInstance<Fix.Refused>().map { it.id }.toSet()
+            choosing.drop(acted.filterNot { it in refused })
+            // The sheet was about the selection this replaced, so it does not stand over the next one.
+            tagging = false
+        }
+    }
+
+    // The dialogs were about a select, so a select the page no longer holds takes the request to
+    // raise them with it, rather than meeting the next select it is raised over.
+    LaunchedEffect(page.value.body != null, chosen, held) {
+        if (page.value.body == null) return@LaunchedEffect
+        if (chosen.isEmpty()) tagging = false
+        if (held.isEmpty()) deleting = false
+    }
 
     // The title is the fold's way in and the slab's body is not: a tap that misses one of the many
     // controls in here should do nothing rather than shut the gallery.
@@ -114,6 +161,20 @@ internal fun GallerySection(
             // refused is still on screen — so the reason goes under the field, not in its place.
             (page.value.failure as? PollFailure.Refused)?.detail?.let { Footnote(it, Tone.Crit) }
 
+            if (choosing.active) {
+                SelectRow(
+                    choosing = choosing,
+                    batch = batch,
+                    chosen = chosen,
+                    all = all,
+                    api = api,
+                    zip = zip,
+                    settle = settle,
+                    onTag = { tagging = true },
+                    onAskDelete = { deleting = true },
+                )
+            }
+
             PageRow(page.value.body, walk, onStep = step, modifier = Modifier.onGloballyPositioned {
                 // Unscrolled: only the controls above it moving change it.
                 anchor = it.positionInWindow().y.roundToInt() - scroll.value
@@ -124,7 +185,17 @@ internal fun GallerySection(
                 if (body.jobs.isEmpty()) {
                     EmptyState(stringResource(nothingFound(query, filter, reach)))
                 } else {
-                    Cards(body.jobs, api, images, progressOf) { viewing = it }
+                    Cards(
+                        body.jobs,
+                        api,
+                        images,
+                        progressOf,
+                        held,
+                        // A tap is the select's while one stands, so reaching for a second card does
+                        // not open the one under the thumb.
+                        onOpen = { id -> if (choosing.active) choosing.toggle(id) else viewing = id },
+                        onChoose = choosing::press,
+                    )
                 }
             }
 
@@ -174,7 +245,174 @@ internal fun GallerySection(
                 )
             }
         }
+
+        // Both stand while there is something to act on, so a select the route emptied takes the
+        // dialog that was about it with it.
+        if (tagging && chosen.isNotEmpty()) {
+            BatchTagSheet(
+                chosen = chosen,
+                vocab = overview?.tags.orEmpty(),
+                batch = batch,
+                retag = { add, drop ->
+                    val acted = held.toList()
+                    batch.run({ api.tagGenJobs(acted, add, drop).batched { it.fixes() } }) { settle(acted, it) }
+                },
+                onDismiss = { tagging = false },
+            )
+        }
+
+        if (deleting && held.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { deleting = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deleting = false
+                        val acted = held.toList()
+                        batch.run({ api.removeGenJobs(acted).batched { it.fixes() } }) { settle(acted, it) }
+                    }) { Text(stringResource(R.string.gen_view_delete)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.panel_cancel)) }
+                },
+                text = {
+                    Text(
+                        LocalResources.current.getQuantityString(
+                            R.plurals.gen_select_delete_ask,
+                            held.size,
+                            held.size,
+                        ),
+                    )
+                },
+            )
+        }
     }
+}
+
+/**
+ * What a select can do: what it weighs, and the batch calls over it.
+ *
+ * It stands under the search rather than in a bar over the cards, which would cover the pictures
+ * being chosen, and clear of the filter chips, which are another question about the same page. A
+ * control stands down while the call it would make is in flight, which is this app's one signal for
+ * waiting.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectRow(
+    choosing: Selection,
+    batch: Batch,
+    chosen: List<GenJobCard>,
+    all: List<String>,
+    api: PanelApi,
+    zip: Download,
+    settle: (List<String>, List<Fix>) -> Unit,
+    onTag: () -> Unit,
+    onAskDelete: () -> Unit,
+) {
+    val open = !batch.busy
+    val ids = choosing.ids.toList()
+    val weight = weightOf(chosen)?.let { filesize(it) }
+    // Unpinning is offered only where every chosen card is already pinned, so the word never has to
+    // mean "whatever the majority wants".
+    val unpin = chosen.isNotEmpty() && chosen.all { it.saved == true }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val count = stringResource(R.string.gen_select_chosen, choosing.ids.size)
+        Footnote(listOfNotNull(count, weight).joinToString(" $DASH "), modifier = Modifier.weight(1f))
+        Option(stringResource(R.string.gen_select_all), chosen = false, enabled = open) { choosing.chooseAll(all) }
+        Option(CLOSE, chosen = false, enabled = open, onClick = choosing::clear)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Option(
+            stringResource(if (unpin) R.string.gen_select_unkeep else R.string.gen_select_keep),
+            chosen = false,
+            enabled = open && chosen.isNotEmpty(),
+        ) {
+            batch.run({ api.saveGenJobs(ids, !unpin).batched { it.fixes() } }) { settle(ids, it) }
+        }
+        Option(
+            stringResource(R.string.gen_curate_tags),
+            chosen = false,
+            enabled = open && chosen.isNotEmpty(),
+            onClick = onTag,
+        )
+        Option(
+            stringResource(if (zip.busy) R.string.gen_view_saving else R.string.gen_view_download),
+            chosen = false,
+            enabled = open && weight != null && !zip.busy,
+        ) {
+            zip.run(archiveName(), "application/zip") { api.archiveGenJobs(ids, it) }
+        }
+        Option(
+            stringResource(R.string.gen_view_delete),
+            chosen = false,
+            enabled = open && chosen.isNotEmpty(),
+            onClick = onAskDelete,
+        )
+    }
+
+    zip.saved?.let { Footnote(stringResource(R.string.gen_view_saved, it), Tone.Fine) }
+    // A refusal names itself; anything else that stopped the bytes only says they did not land.
+    when (val stopped = zip.failure) {
+        null -> Unit
+        is PollFailure.Refused -> Why(stopped)
+        else -> Footnote(stringResource(R.string.gen_view_download_failed), Tone.Crit)
+    }
+    Why(batch.refusal)
+    refusalLines(batch.refused).forEach { Footnote(it, Tone.Crit) }
+}
+
+/**
+ * Tags across a select: the store's vocabulary to pick from, a name to type, and the names the
+ * chosen cards already carry to drop.
+ */
+@Composable
+private fun BatchTagSheet(
+    chosen: List<GenJobCard>,
+    vocab: Map<String, Int>,
+    batch: Batch,
+    retag: (List<String>, List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val carried = chosen.flatMap { it.tags.orEmpty() }.distinct()
+    val add: (List<String>) -> Unit = { retag(it, emptyList()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        dismissButton = {},
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.gen_select_chosen, chosen.size), modifier = Modifier.weight(1f))
+                Option(CLOSE, chosen = false, onClick = onDismiss)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (carried.isEmpty()) {
+                    Footnote(stringResource(R.string.gen_curate_no_tags))
+                } else {
+                    carried.chunked(TagsPerRow).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { tag ->
+                                Option("$tag $CLOSE", chosen = false, enabled = !batch.busy) {
+                                    retag(emptyList(), listOf(tag))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AddTag(carried, vocab, busy = batch.busy, onAdd = add)
+                Why(batch.refusal)
+                refusalLines(batch.refused).forEach { Footnote(it, Tone.Crit) }
+            }
+        },
+    )
 }
 
 /**
@@ -229,12 +467,23 @@ private fun Cards(
     api: PanelApi,
     images: ImageLoader,
     progressOf: Map<String, BigDecimal?>,
+    held: List<String>,
     onOpen: (String) -> Unit,
+    onChoose: (String) -> Unit,
 ) {
     jobs.chunked(PerRow).forEach { row ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter)) {
             row.forEach { job ->
-                Card(job, progressOf[job.id], api, images, Modifier.weight(1f)) { onOpen(job.id) }
+                Card(
+                    job = job,
+                    progress = progressOf[job.id],
+                    chosen = job.id in held,
+                    api = api,
+                    images = images,
+                    modifier = Modifier.weight(1f),
+                    onOpen = { onOpen(job.id) },
+                    onChoose = { onChoose(job.id) },
+                )
             }
             // An odd card out keeps its neighbour's width rather than the whole row's.
             if (row.size < PerRow) Spacer(Modifier.weight(1f))
@@ -245,27 +494,45 @@ private fun Cards(
 /**
  * One card: the picture, what it is doing over it, and the words under it. A failure wears a rim, and
  * its reason stays in the card's own lines.
+ *
+ * A long press is the select's way in, so the card takes both gestures and a chosen one wears the
+ * accent over the failure's rim — the rim's reason is still in the card's lines either way.
  */
 @Composable
 private fun Card(
     job: GenJobCard,
     progress: BigDecimal?,
+    chosen: Boolean,
     api: PanelApi,
     images: ImageLoader,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
+    onChoose: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(CardCorner))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = Plate))
             .border(
                 width = 1.dp,
-                color = if (job.state == GenJobCard.State.failed) Tone.Crit.color() else Color.Transparent,
+                color = when {
+                    chosen -> MaterialTheme.colorScheme.primary
+                    job.state == GenJobCard.State.failed -> Tone.Crit.color()
+                    else -> Color.Transparent
+                },
                 shape = RoundedCornerShape(CardCorner),
             )
-            .clickable(interactionSource = null, indication = ripple()) { onOpen() },
+            .combinedClickable(
+                interactionSource = null,
+                indication = ripple(),
+                onClick = onOpen,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onChoose()
+                },
+            ),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(Aspect)) {
             val thumb = job.artifact?.thumb
@@ -280,6 +547,7 @@ private fun Card(
             } else {
                 Blank(job, Modifier.align(Alignment.Center))
             }
+            if (chosen) Chosen(Modifier.align(Alignment.TopStart).padding(Mark))
             if (job.saved == true) {
                 // The pin, which is the one mark that says a picture outlives the GC.
                 Text(STAR, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopEnd).padding(Mark))
@@ -335,6 +603,17 @@ private fun Card(
     }
 }
 
+/** The tick a chosen card wears, on a disc so it reads over a bright picture. */
+@Composable
+private fun Chosen(modifier: Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) { Text(TICK, style = MaterialTheme.typography.labelSmall) }
+}
+
 /**
  * What stands in for a picture the phone is not going to fetch: the wait for one that has not been
  * rendered, or the size of a file whose thumb never wrote.
@@ -346,7 +625,7 @@ private fun Blank(job: GenJobCard, modifier: Modifier = Modifier) {
         when {
             artifact == null ->
                 stringResource(if (job.state.live) R.string.gen_rendering else R.string.gen_nothing)
-            else -> mib(artifact.propertySize / BytePerMiB)
+            else -> filesize(artifact.propertySize.toLong())
         },
         modifier = modifier,
     )
@@ -454,6 +733,11 @@ internal data class Walk(val cursors: List<Int> = listOf(Walk.Newest)) {
 
 private val WalkSaver = Saver<Walk, String>(save = { it.text() }, restore = { Walk.read(it) })
 
+private val SelectionSaver = Saver<Selection, List<String>>(
+    save = { ArrayList(it.ids) },
+    restore = { Selection().apply { chooseAll(it) } },
+)
+
 /** The filters, three to a row. */
 @Composable
 private fun FilterRow(counts: GenCounts?, filter: GenFilter, onFilter: (GenFilter) -> Unit) {
@@ -528,6 +812,10 @@ private val Mark = 6.dp
 private val CardCorner = 10.dp
 private const val Plate = 0.10f
 private const val Scrim = 0.45f
-private const val BytePerMiB = 1024 * 1024
 private const val STAR = "★"
+private const val TICK = "✓"
 private const val CLOSE = "✕"
+
+/** A stamped name per archive — one already taken in Downloads lands as a MediaStore rename. */
+private fun archiveName(): String =
+    "panel-gen-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.zip"

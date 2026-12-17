@@ -25,6 +25,19 @@ fun mib(mebibytes: Int?): String = when {
 }
 
 /**
+ * A count of bytes as a weight, in the unit that is not zero.
+ *
+ * [mib] is the server's own figure and it is whole MiB, which is fine for a reading it wrote down.
+ * A file the phone is holding a count of bytes for is not: a thumb under a MiB is not nothing.
+ */
+fun filesize(bytes: Long?): String = when {
+    bytes == null -> DASH
+    bytes >= BytePerMiB -> mib((bytes / BytePerMiB).toInt())
+    bytes >= BytePerKiB -> "${bytes / BytePerKiB} KiB"
+    else -> "$bytes B"
+}
+
+/**
  * Two memory figures in one unit: "26.2 / 31.9 GiB". A ratio written as two separately suffixed
  * figures is longer than the line it sits on.
  */
@@ -146,6 +159,8 @@ private fun gib(mebibytes: Int): BigDecimal =
     BigDecimal(mebibytes).divide(BigDecimal(1024), 1, RoundingMode.HALF_UP)
 
 internal const val DASH = "-"
+internal const val BytePerKiB = 1024L
+internal const val BytePerMiB = 1024L * 1024
 private val kilobyte = BigDecimal(1000)
 private val megabyte = BigDecimal(1_000_000)
 private val gigabyte = BigDecimal(1_000_000_000)

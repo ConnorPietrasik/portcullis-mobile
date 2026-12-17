@@ -20,11 +20,11 @@ internal fun tagsTyped(names: List<String>): Boolean = names.all(::tagTyped)
 
 /**
  * The names the picker can offer: the store's vocabulary, which already arrives most-used first, less
- * the ones [held] carries and — while something is typed — anything it does not start with.
+ * the ones [carried] has and — while something is typed — anything it does not start with.
  */
-internal fun tagSuggestions(held: List<String>, vocab: Map<String, Int>, typed: String): List<String> {
+internal fun tagSuggestions(carried: List<String>, vocab: Map<String, Int>, typed: String): List<String> {
     val prefix = normTag(typed)
-    return vocab.keys.filter { it !in held && it.startsWith(prefix) }
+    return vocab.keys.filter { it !in carried && it.startsWith(prefix) }
 }
 
 /** The names [job] carries that this pass contributed — the chips that wear the auto mark. */

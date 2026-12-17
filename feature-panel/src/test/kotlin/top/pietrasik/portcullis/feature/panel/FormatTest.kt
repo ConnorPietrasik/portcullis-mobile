@@ -22,6 +22,16 @@ class FormatTest {
     }
 
     @Test
+    fun `a weight reads in the unit that is not zero`() {
+        assertEquals("512 B", filesize(512L))
+        assertEquals("1023 KiB", filesize(1023 * BytePerKiB + 1023))
+        assertEquals("1 MiB", filesize(BytePerMiB))
+        assertEquals("3 MiB", filesize(3 * BytePerMiB + 512))
+        assertEquals("1.5 GiB", filesize(1536 * BytePerMiB))
+        assertEquals("-", filesize(null))
+    }
+
+    @Test
     fun `a ratio of two memory figures carries the unit once`() {
         assertEquals("26.2 / 31.9 GiB", memory(26829, 32666))
         assertEquals("512 / 768 MiB", memory(512, 768))

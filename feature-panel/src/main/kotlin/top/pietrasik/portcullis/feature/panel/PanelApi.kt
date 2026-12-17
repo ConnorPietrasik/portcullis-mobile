@@ -178,6 +178,22 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     suspend fun downloadGenFile(path: String, to: OutputStream): Poll<Unit> =
         once { writes.copyTo(Request.Builder().url(mediaUrl(path)).build(), to) }
 
+    /**
+     * The selection's artifacts as one ZIP into [to], with a prompts.txt manifest beside them.
+     *
+     * A file already gone from the server's disk is skipped rather than stopping the pack; a
+     * selection with nothing left to pack answers 404.
+     */
+    suspend fun archiveGenJobs(ids: List<String>, to: OutputStream): Poll<Unit> =
+        once {
+            val body = apiJson.encodeToString(GenBatchBody.serializer(), GenBatchBody(ids)).toRequestBody(JSON)
+            val request = Request.Builder()
+                .url(requireNotNull(base.resolve("gen/jobs/archive")) { "panel base must be absolute: $base" })
+                .method("POST", body)
+                .build()
+            writes.copyTo(request, to)
+        }
+
     // ───────────────────────────── the ones that change something ─────────────────────────────
 
     /**
