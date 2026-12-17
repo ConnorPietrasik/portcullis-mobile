@@ -1,4 +1,3 @@
-Add V2V edit
 Add most of Servitor
 Add the browser parts of Servitor
 Add a settings page for poll intervals; include wifi vs cellular settings

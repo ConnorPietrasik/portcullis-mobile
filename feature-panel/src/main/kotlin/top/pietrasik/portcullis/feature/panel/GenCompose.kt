@@ -14,7 +14,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,9 +57,9 @@ import top.pietrasik.portcullis.feature.panel.models.GenSweepResults
  * fold — and it reads the overview rather than `GET /gen/settings`, the body the gen screen was
  * already reading, so a tick costs headers.
  *
- * Text plus pictures: an image model reads the pictures as an edit's sources, a video model
- * conditions on them. A mask rides only where create would take one — an image edit's first picture
- * — and no clip does, so the body stays small on a metered link.
+ * Text plus pictures plus clips: an image model reads the pictures as an edit's sources, a video
+ * model conditions on them — a v2v on the clips it re-renders. A mask rides only where create would
+ * take one, an image edit's first picture.
  */
 @Composable
 fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Unit) {
@@ -69,6 +68,7 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
     // to want.
     val draft = rememberSaveable(api, stateSaver = DraftSaver) { mutableStateOf(Draft()) }
     val attachments = remember { Attachments() }
+    val clips = remember { Clips() }
     val painting = remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -89,10 +89,16 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
                     EmptyState(stringResource(R.string.gen_settings_no_models))
                 } else {
                     val info = view.models.getValue(model)
-                    val attached = if (takesPictures(info)) attachments.items else emptyList()
+                    val video = info.kind == GenModelInfo.Kind.video
+                    val mode = modeOf(draft.value.mode)
+                    // A video's body rides whatever the row holds, so the gate under the mode and
+                    // the queue see the same media.
+                    val attached = if (takesPictures(info, mode) || video) attachments.items else emptyList()
+                    val aboard = if (video) clips.items else emptyList()
                     val pictures = attached.map { it.dataUrl }
+                    val sources = aboard.map { it.dataUrl }
                     Slab(Modifier.fillMaxWidth()) {
-                        ModelRow(view, model, draft, attached.isNotEmpty())
+                        ModelRow(view, model, draft, attached.isNotEmpty() || aboard.isNotEmpty())
                         OutlinedTextField(
                             value = draft.value.prompt,
                             onValueChange = { draft.value = draft.value.copy(prompt = it) },
@@ -106,17 +112,20 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
                             )
                         }
                         TagField(draft)
-                        if (takesPictures(info)) Pictures(info, attachments, images, onPaint = { painting.value = true })
-                        Frames(view, model, draft, attached.firstOrNull(), attachments.mask.takeIf { takesMasks(info) })
-                        if (info.kind == GenModelInfo.Kind.video && attachments.items.isNotEmpty()) {
-                            // Blank rides as t2v with pictures aboard, which create refuses; ref2v
-                            // reads one to nine, every count this screen can hold.
-                            LaunchedEffect(attachments.items.size, draft.value.mode) {
-                                if (draft.value.mode.isEmpty()) draft.value = draft.value.copy(mode = MODE_REFS)
-                            }
-                            Conditioning(draft)
+                        if (takesPictures(info, mode) || attachments.items.isNotEmpty()) {
+                            Pictures(info, attachments, images, onPaint = { painting.value = true })
                         }
-                        Enhance(view, model, draft)
+                        if (video) {
+                            Conditioning(draft)
+                            ModeGate(mode, attachments.items.size, aboard.size)
+                        }
+                        if (video && (mode.clips.last > 0 || clips.items.isNotEmpty())) ClipsRow(clips, clipCapFor(info))
+                        Frames(
+                            view, model, draft,
+                            attached.firstOrNull(), attachments.mask.takeIf { takesMasks(info) },
+                            aboard.firstOrNull(),
+                        )
+                        Enhance(view, model, draft, pictures.isNotEmpty(), mode)
                         Autotag(view, model, draft)
                         Keep(draft)
                     }
@@ -124,8 +133,8 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
                         api = api,
                         send = send,
                         draft = draft,
-                        body = bodyFor(view, draft.value, pictures, attachments.mask?.dataUrl),
-                        sweep = sweepFor(view, draft.value, pictures),
+                        body = bodyFor(view, draft.value, pictures, attachments.mask?.dataUrl, sources),
+                        sweep = sweepFor(view, draft.value, pictures, sources),
                     )
                 }
             }
@@ -157,7 +166,7 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
  * picker still lists the fleet as well.
  */
 @Composable
-private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft>, attached: Boolean) {
+private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft>, media: Boolean) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val image = view.models.count { it.value.kind == GenModelInfo.Kind.image }
     val sweeping = draft.value.sweep
@@ -168,7 +177,7 @@ private fun ModelRow(view: GenOverview, model: String, draft: MutableState<Draft
     ) { picking = true }
 
     // The count is the sweep's own, so it sits with the answer rather than down by the queue.
-    if (sweeping && !attached) {
+    if (sweeping && !media) {
         NumberField(R.string.gen_compose_shots, draft.value.shots, KeyboardType.Number) {
             draft.value = draft.value.copy(shots = it)
         }
@@ -235,7 +244,14 @@ private const val SWEEP = "\u0000sweep"
 
 /** The size, the frames one class offers, what the fleet makes of it, and a video's length. */
 @Composable
-private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>, first: Attachment?, mask: Masked?) {
+private fun Frames(
+    view: GenOverview,
+    model: String,
+    draft: MutableState<Draft>,
+    first: Attachment?,
+    mask: Masked?,
+    clip: AttachedClip?,
+) {
     val info = view.models.getValue(model)
     val size = draft.value.size.trim()
     val half = scale(size, 0.5)
@@ -290,6 +306,14 @@ private fun Frames(view: GenOverview, model: String, draft: MutableState<Draft>,
     first?.let { source ->
         Option(stringResource(R.string.gen_compose_first_size), chosen = false) {
             draft.value = draft.value.copy(size = "${source.width}x${source.height}")
+        }
+    }
+
+    // A re-render is framed like the clip it re-renders, and onto the video ladder rather than at the
+    // clip's own size: a camera's 1920x1080 is not a frame these models take.
+    clip?.let { source ->
+        Option(stringResource(R.string.gen_compose_clip_size), chosen = false) {
+            draft.value = draft.value.copy(size = refit("${source.width}x${source.height}", GenModelInfo.Kind.video))
         }
     }
 
@@ -397,12 +421,12 @@ private fun SeedDialog(seed: String, onPick: (String) -> Unit, onDismiss: () -> 
 
 /** Whether the prompt is rewritten first, and by which set. */
 @Composable
-private fun Enhance(view: GenOverview, model: String, draft: MutableState<Draft>) {
-    val mode = promptMode(view.models.getValue(model).kind)
+private fun Enhance(view: GenOverview, model: String, draft: MutableState<Draft>, editing: Boolean, conditioning: Mode) {
+    val mode = promptMode(view.models.getValue(model).kind, editing, conditioning)
     val variant = effectiveVariant(variants(view, model, mode), draft.value.variant)
     val configured = promptSet(view, model, mode, variant)
     val target = view.enhanceTarget.ok
-    val on = enhanceOn(view, model, draft.value)
+    val on = enhanceOn(view, model, draft.value, editing, conditioning)
 
     Tick(on, stringResource(R.string.gen_compose_enhance), enabled = configured && target) {
         draft.value = draft.value.copy(enhance = !on)
@@ -646,7 +670,7 @@ internal data class Draft(
     val variant: String = "",
     /** Names for the job's tags, typed as a list; blank leaves the record untagged. */
     val tags: String = "",
-    /** A video's conditioning mode once pictures ride; blank leaves the mode off. */
+    /** A video's conditioning mode; blank is text to video, which reads nothing. */
     val mode: String = "",
     /** Null leaves the post-pass to the settings' default, and images only carry it at all. */
     val autotag: Boolean? = null,
@@ -680,15 +704,21 @@ internal fun resolveModel(view: GenOverview, picked: String): String? {
 }
 
 /**
- * The body the create route takes, or null while there is nothing to queue or the pictures are
- * past the cap.
+ * The body the create route takes, or null while there is nothing to queue, the media are past the
+ * cap, or they are not what the picked mode reads.
  *
  * A blank prompt or a tag create would refuse stops it; everything else the form leaves out is
  * left off the body, and the server's own default stands in its place. [images] are the attached
- * pictures as data URLs: an image model's edit sources, a video model's conditioning — with the
- * mode, which only rides where pictures do. [mask] is the first picture's, painted.
+ * pictures as data URLs: an image model's edit sources, a video model's conditioning. [clips] are a
+ * v2v's sources, which only that mode reads. [mask] is the first picture's, painted.
  */
-internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emptyList(), mask: String? = null): GenJobBody? {
+internal fun bodyFor(
+    view: GenOverview,
+    draft: Draft,
+    images: List<String> = emptyList(),
+    mask: String? = null,
+    clips: List<String> = emptyList(),
+): GenJobBody? {
     val model = resolveModel(view, draft.model) ?: return null
     val prompt = draft.prompt.trim()
     if (prompt.isEmpty()) return null
@@ -696,7 +726,12 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
     if (!tagsTyped(tags)) return null
 
     val info = view.models.getValue(model)
-    if (images.size > capFor(info)) return null
+    val video = info.kind == GenModelInfo.Kind.video
+    val conditioning = modeOf(draft.mode)
+    if (images.size > capFor(info) || clips.size > clipCapFor(info)) return null
+    // A video's mode bounds the media it reads, so a count outside it is a job create refuses —
+    // and the screen says why, here the queue simply stays dark.
+    if (video && !mediaFit(conditioning, images.size, clips.size)) return null
     val params = buildMap<String, JsonElement> {
         // Typed as it stands: a size the gate refuses goes out and comes back as the server's own
         // refusal, which names what it wanted better than anything the phone could say. The numbers
@@ -714,7 +749,9 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
         }
     }
 
-    val mode = promptMode(info.kind)
+    val v2v = video && conditioning == MODE_V2V
+    val media = images.isNotEmpty() || clips.isNotEmpty()
+    val mode = promptMode(info.kind, images.isNotEmpty(), conditioning)
     val variant = effectiveVariant(variants(view, model, mode), draft.variant)
     return GenJobBody(
         model = model,
@@ -724,13 +761,11 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
         // A mask belongs to the first picture of an image edit: a video conditions on media, a model
         // that reads no pictures has no edit, and with no picture aboard there is nothing to mask.
         mask = if (takesMasks(info) && images.isNotEmpty()) mask else null,
-        // The mode only means something where a video reads pictures; an image model refuses one,
-        // and a blank pick leaves create's own refusal to name it.
-        mode = if (info.kind == GenModelInfo.Kind.video && images.isNotEmpty()) {
-            draft.mode.trim().takeIf { it in MODES }
-        } else {
-            null
-        },
+        // The mode is what the media aboard condition under, so it rides with them: an image model
+        // refuses one, and text to video is create's own default rather than something to send.
+        mode = if (video && media && conditioning != MODE_TEXT) conditioning.slug else null,
+        // A clip only goes to the mode that reads it, and only to a video.
+        clips = if (v2v) clips.takeIf(List<String>::isNotEmpty) else null,
         // Mirrored against the settings' own lookup: asking for a rewrite nothing is configured for
         // is a refusal, so the toggle cannot claim one the server would not find. A target the
         // engine cannot reach refuses the rewrite outright, so the settings' default is answered
@@ -758,8 +793,13 @@ internal fun bodyFor(view: GenOverview, draft: Draft, images: List<String> = emp
  * outlived a switch to a video model queues nothing. The body's `model` field stays at its inert
  * default — the route's own list of image models decides — and the frame goes to all of them as typed.
  */
-internal fun sweepFor(view: GenOverview, draft: Draft, images: List<String> = emptyList()): GenSweepBody? {
-    if (!draft.sweep || images.isNotEmpty()) return null
+internal fun sweepFor(
+    view: GenOverview,
+    draft: Draft,
+    images: List<String> = emptyList(),
+    clips: List<String> = emptyList(),
+): GenSweepBody? {
+    if (!draft.sweep || images.isNotEmpty() || clips.isNotEmpty()) return null
     val model = resolveModel(view, draft.model) ?: return null
     if (view.models.getValue(model).kind != GenModelInfo.Kind.image) return null
     if (!shotsTyped(draft.shots)) return null
@@ -793,20 +833,20 @@ internal fun negativeOn(view: GenOverview, model: String): Boolean {
  * Whether the rewrite runs for this draft: the toggle, else the settings' default, and both a
  * prompt set to run and a target the engine reaches — create refuses a rewrite without the last.
  */
-internal fun enhanceOn(view: GenOverview, model: String, draft: Draft): Boolean {
-    val mode = promptMode(view.models.getValue(model).kind)
+internal fun enhanceOn(view: GenOverview, model: String, draft: Draft, editing: Boolean, conditioning: Mode): Boolean {
+    val mode = promptMode(view.models.getValue(model).kind, editing, conditioning)
     return (draft.enhance ?: view.enhance.enabled) &&
         promptSet(view, model, mode, effectiveVariant(variants(view, model, mode), draft.variant)) &&
         view.enhanceTarget.ok
 }
 
 /**
- * The enhance prompt's mode a text job runs under: `image`, or `video` — t2v spelled out, and never
- * `edit`, which is what a picture would have made it.
+ * The enhance prompt's mode a job runs under, which is the server's own reading of its record: an
+ * image reading pictures is `edit`, and a video its conditioning mode with t2v spelled `video`.
  */
-internal fun promptMode(kind: GenModelInfo.Kind): String = when (kind) {
-    GenModelInfo.Kind.image -> "image"
-    GenModelInfo.Kind.video -> "video"
+internal fun promptMode(kind: GenModelInfo.Kind, editing: Boolean, conditioning: Mode): String = when (kind) {
+    GenModelInfo.Kind.image -> if (editing) "edit" else "image"
+    GenModelInfo.Kind.video -> if (conditioning == MODE_TEXT) "video" else conditioning.slug
 }
 
 /** The named prompt sets that carry text for this mode, the settings' own default first. */
@@ -865,26 +905,22 @@ internal fun frames(kind: GenModelInfo.Kind): List<Frame> = when (kind) {
         )
 }
 
-/** The frame [size] names on [kind]'s ladder, for a frame carried over from the other class that is
- *  not necessarily one this class takes: it falls to the same shape here, or to the landscape rung
- *  when this ladder has no such shape. */
+/** The rung of [kind]'s ladder a [size] belongs to.
+ *
+ *  Nearest in shape rather than equal, because the ladder's pixels are the grid's and not the ratios
+ *  its labels spell — 768x1344 is 4:7 — so a frame carried over from the other class, or read off a
+ *  clip's own sides, is almost never one of them exactly. */
 internal fun frame(kind: GenModelInfo.Kind, size: String): Frame {
     val ladder = frames(kind)
     ladder.firstOrNull { it.size == size }?.let { return it }
-
-    val asked = aspect(size)
-    if (asked != null) {
-        val alike = ladder.firstOrNull { abs((aspect(it.size) ?: 0.0) - asked) < AspectTolerance }
-        if (alike != null) return alike
-    }
-    return ladder.single { it.ratio == Landscape }
+    val wide = ladder.single { it.ratio == Landscape }
+    // A size that is not two sides at all has no shape to match, and takes the landscape rung.
+    val asked = aspect(size) ?: return wide
+    return ladder.minByOrNull { abs((aspect(it.size) ?: 0.0) - asked) } ?: wide
 }
 
-/**
- * A change of class retunes the size: a frame that fits one is often illegal on the other.
- *
- * The size stands while the new ladder has it, so this is only ever called when the class changed.
- */
+/** A size brought onto [kind]'s ladder: it stands while that ladder has it, and lands on the rung of
+ *  the same shape when it does not. */
 internal fun refit(size: String, kind: GenModelInfo.Kind): String = frame(kind, size).size
 
 /**
@@ -1022,5 +1058,3 @@ private const val FitMult = 32
 
 /** gen_jobs.SIZE_SIDE_MAX: what four digits reach. */
 internal const val SideMax = 9999
-
-private val MODES = setOf(MODE_FIRST, MODE_PAIR, MODE_REFS)

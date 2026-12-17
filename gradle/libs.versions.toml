@@ -65,6 +65,9 @@ coil-compose-core = { module = "io.coil-kt.coil3:coil-compose-core", version.ref
 # Coil fetches through an OkHttpClient, so the DNS override and the cookie jar reach the artifact.
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+# The composer's clip door: the export that scales a source clip, and the Lanczos it scales with.
+media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
+media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref = "media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 # The generated models are @Serializable, so :core-network exposes this rather than hiding it.

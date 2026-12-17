@@ -116,11 +116,11 @@ class GenComposeTest {
         assertTrue(bodyFor(broken, Draft(prompt = "p", enhance = true))?.enhance == false)
         // With the target healthy the untouched form still leaves the rewrite to the settings.
         assertNull(bodyFor(view, Draft(prompt = "p"))?.enhance)
-        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p")))
-        assertFalse(enhanceOn(broken, "NoctQ-V4", Draft(prompt = "p")))
-        assertFalse(enhanceOn(view, "Krea2", Draft(prompt = "p")))
-        assertFalse(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = false)))
-        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = true)))
+        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p"), false, MODE_TEXT))
+        assertFalse(enhanceOn(broken, "NoctQ-V4", Draft(prompt = "p"), false, MODE_TEXT))
+        assertFalse(enhanceOn(view, "Krea2", Draft(prompt = "p"), false, MODE_TEXT))
+        assertFalse(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = false), false, MODE_TEXT))
+        assertTrue(enhanceOn(view, "NoctQ-V4", Draft(prompt = "p", enhance = true), false, MODE_TEXT))
     }
 
     // The pin rides only when asked for: an untouched form leaves it off the body and the record takes
@@ -186,19 +186,51 @@ class GenComposeTest {
         assertEquals("default", effectiveVariant(variants(sets, "Moss", "image"), "gone"))
     }
 
-    // A video job's prompts are looked up under the mode its conditioning would have named.
+    // A video job's prompts are looked up under the mode its conditioning names, and an image's under
+    // the edit its pictures make — create reads the record the same way and 400s on a mode nothing
+    // is configured for.
     @Test
     fun `the prompt set is looked up under the job's own mode`() {
-        assertEquals("image", promptMode(GenModelInfo.Kind.image))
-        assertEquals("video", promptMode(GenModelInfo.Kind.video))
+        assertEquals("image", promptMode(GenModelInfo.Kind.image, false, MODE_TEXT))
+        assertEquals("edit", promptMode(GenModelInfo.Kind.image, true, MODE_TEXT))
+        assertEquals("video", promptMode(GenModelInfo.Kind.video, false, MODE_TEXT))
+        assertEquals(MODE_V2V.slug, promptMode(GenModelInfo.Kind.video, false, MODE_V2V))
         assertTrue(promptSet(view, "NoctQ-V4", "image", ""))
+        assertFalse(promptSet(view, "NoctQ-V4", "edit", ""))
         assertFalse(promptSet(view, "NoctQ-V4", "video", ""))
+    }
+
+    // A conditioned video claims the prompt set its own mode carries: t2v's is not what a v2v
+    // renders under, and create looks the record's mode up the same strict way.
+    @Test
+    fun `a conditioned video claims the prompt set its mode carries`() {
+        val clip = "data:video/mp4;base64,CC"
+        val v2v = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_V2V.slug, enhance = true)
+
+        val rewriter = view.copy(
+            enhance = view.enhance.copy(
+                prompts = view.enhance.prompts + ("Minimax-H3-T2V" to mapOf(
+                    "default" to mapOf("v2v" to GenPrompt("re-render it as documentary", false)),
+                )),
+            ),
+        )
+        assertTrue(bodyFor(rewriter, v2v, emptyList(), null, listOf(clip))?.enhance == true)
+
+        // The same model with only t2v's set configured leaves the rewrite unclaimed.
+        val t2v = view.copy(
+            enhance = view.enhance.copy(
+                prompts = view.enhance.prompts + ("Minimax-H3-T2V" to mapOf(
+                    "default" to mapOf("video" to GenPrompt("a five second clip", false)),
+                )),
+            ),
+        )
+        assertFalse(bodyFor(t2v, v2v, emptyList(), null, listOf(clip))?.enhance ?: true)
     }
 
     // ─────────────────────────── the pictures ───────────────────────────
 
-    // Pictures ride as picked; the mode rides only where a video would read them, and an image
-    // model refuses one outright.
+    // Pictures ride as picked; the mode rides with the media it reads, and an image model refuses one
+    // outright.
     @Test
     fun `pictures ride, and the mode rides only where a video reads them`() {
         val picture = "data:image/jpeg;base64,AA"
@@ -206,17 +238,53 @@ class GenComposeTest {
         assertEquals(listOf(picture), bodyFor(view, Draft(prompt = "p"), listOf(picture))?.images)
         assertNull(bodyFor(view, Draft(prompt = "p"), listOf(picture))?.mode)
 
-        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_FIRST)
-        assertEquals(MODE_FIRST, bodyFor(view, video, listOf(picture))?.mode)
-        // A blank pick leaves the mode off and create's own refusal to name it; v2v conditions on
-        // clips, which never ride, so it is not one of the modes here.
-        assertNull(bodyFor(view, video.copy(mode = " "), listOf(picture))?.mode)
-        assertNull(bodyFor(view, video.copy(mode = "v2v"), listOf(picture))?.mode)
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_FIRST.slug)
+        assertEquals(MODE_FIRST.slug, bodyFor(view, video, listOf(picture))?.mode)
+        // Text to video reads nothing, so a pick that says so sends no mode and no job either.
+        assertNull(bodyFor(view, video.copy(mode = MODE_TEXT.slug), listOf(picture)))
         // An image model refuses a mode but t2v, so a picked mode does not ride there.
-        val edit = Draft(model = "NoctQ-V4", prompt = "p", mode = MODE_REFS)
+        val edit = Draft(model = "NoctQ-V4", prompt = "p", mode = MODE_REFS.slug)
         assertNull(bodyFor(view, edit, listOf(picture))?.mode)
         // No pictures, no conditioning.
         assertNull(bodyFor(view, video)?.mode)
+    }
+
+    // A mode bounds the media it reads, so a count outside it is a job create refuses on the count:
+    // the body stays null rather than spending a round trip on it.
+    @Test
+    fun `the media aboard are the ones the mode reads`() {
+        val picture = "data:image/jpeg;base64,AA"
+        val clip = "data:video/mp4;base64,CC"
+        val video = { slug: String -> Draft(model = "Minimax-H3-T2V", prompt = "p", mode = slug) }
+
+        assertEquals(1, bodyFor(view, video(MODE_FIRST.slug), listOf(picture))?.images?.size)
+        assertNull(bodyFor(view, video(MODE_FIRST.slug), listOf(picture, picture)))
+        assertEquals(2, bodyFor(view, video(MODE_PAIR.slug), listOf(picture, picture))?.images?.size)
+        assertNull(bodyFor(view, video(MODE_PAIR.slug), listOf(picture)))
+        assertEquals(9, bodyFor(view, video(MODE_REFS.slug), List(9) { picture })?.images?.size)
+        assertNull(bodyFor(view, video(MODE_REFS.slug)))
+
+        // A v2v reads clips, and reference pictures with them.
+        assertEquals(MODE_V2V.slug, bodyFor(view, video(MODE_V2V.slug), emptyList(), null, listOf(clip))?.mode)
+        assertEquals(listOf(clip), bodyFor(view, video(MODE_V2V.slug), emptyList(), null, listOf(clip))?.clips)
+        assertEquals(3, bodyFor(view, video(MODE_V2V.slug), listOf(picture), null, List(3) { clip })?.clips?.size)
+        assertNull(bodyFor(view, video(MODE_V2V.slug)))
+        assertNull(bodyFor(view, video(MODE_V2V.slug), emptyList(), null, List(4) { clip }))
+        // A clip rides no other mode, and no image model.
+        assertNull(bodyFor(view, video(MODE_REFS.slug), List(9) { picture }, null, listOf(clip))?.clips)
+        assertNull(bodyFor(view, Draft(prompt = "p"), emptyList(), null, listOf(clip))?.clips)
+    }
+
+    // The pick is the operator's: nothing about the media aboard moves it, and the counts they are
+    // not are the gate's to name.
+    @Test
+    fun `a mode's counts are the gate's, and nothing else moves the pick`() {
+        assertTrue(mediaFit(MODE_FIRST, 1, 0))
+        assertFalse(mediaFit(MODE_FIRST, 0, 0))
+        assertTrue(mediaFit(MODE_TEXT, 0, 0))
+        assertFalse(mediaFit(MODE_TEXT, 1, 0))
+        assertTrue(mediaFit(MODE_V2V, 0, 1))
+        assertFalse(mediaFit(MODE_V2V, 0, 0))
     }
 
     // ─────────────────────────── the mask ───────────────────────────
@@ -265,15 +333,17 @@ class GenComposeTest {
         assertNull(maskFrame("1024x1024", 100000, 3024))
     }
 
-    // The row stands only where create would take the pictures: an image model that declares it,
-    // and a video model, whose mode reads them whatever the flag says.
+    // The row stands only where create would take the pictures: an image model that declares it, and
+    // a video under a mode that reads pictures — t2v reads none at all.
     @Test
     fun `the picture row stands only where create would take them`() {
-        assertTrue(takesPictures(view.models.getValue("NoctQ-V4")))
-        assertFalse(takesPictures(view.models.getValue("Krea2")))
+        assertTrue(takesPictures(view.models.getValue("NoctQ-V4"), MODE_TEXT))
+        assertFalse(takesPictures(view.models.getValue("Krea2"), MODE_TEXT))
         // A null flag is a model radiance has not declared; create answers 501 for it.
-        assertFalse(takesPictures(view.models.getValue("Moss")))
-        assertTrue(takesPictures(view.models.getValue("Minimax-H3-T2V")))
+        assertFalse(takesPictures(view.models.getValue("Moss"), MODE_TEXT))
+        assertTrue(takesPictures(view.models.getValue("Minimax-H3-T2V"), MODE_REFS))
+        assertTrue(takesPictures(view.models.getValue("Minimax-H3-T2V"), MODE_V2V))
+        assertFalse(takesPictures(view.models.getValue("Minimax-H3-T2V"), MODE_TEXT))
     }
 
     // A batch past the class's cap is create's refusal to make: the body stays null and the queue
@@ -283,7 +353,7 @@ class GenComposeTest {
         val ten = List(10) { "data:image/jpeg;base64,AA" }
         assertEquals(10, bodyFor(view, Draft(prompt = "p"), ten)?.images?.size)
         assertNull(bodyFor(view, Draft(prompt = "p"), ten + "data:image/jpeg;base64,AA"))
-        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_REFS)
+        val video = Draft(model = "Minimax-H3-T2V", prompt = "p", mode = MODE_REFS.slug)
         assertEquals(9, bodyFor(view, video, ten.take(9))?.images?.size)
         assertNull(bodyFor(view, video, ten))
     }
@@ -314,6 +384,8 @@ class GenComposeTest {
         assertNull(sweepFor(view, Draft(model = "Minimax-H3-T2V", prompt = "p", sweep = true)))
         // Pictures aboard make it an edit fanned out, which is not what the sweep is for.
         assertNull(sweepFor(view, Draft(prompt = "p", sweep = true), listOf("data:image/jpeg;base64,AA")))
+        // Nor is a clip: the route fans one job's payload out to image models, and a video is not one.
+        assertNull(sweepFor(view, Draft(prompt = "p", sweep = true), emptyList(), listOf("data:video/mp4;base64,CC")))
         // And it stands on the same doors as the create it came from.
         assertNull(sweepFor(view, Draft(prompt = "  ", sweep = true)))
         assertNull(sweepFor(view, Draft(prompt = "p", tags = "fox!!", sweep = true)))
@@ -398,16 +470,24 @@ class GenComposeTest {
 
     // ─────────────────────────── the frames ───────────────────────────
 
-    // A size carried over from the other class keeps its shape where this ladder has one.
+    // A size carried onto another class's ladder keeps its shape where that ladder has one, and the
+    // closest one where it does not.
     @Test
-    fun `a frame the class does not offer falls to the same shape, then to landscape`() {
+    fun `a frame the class does not offer falls to the nearest shape it has`() {
         assertEquals("1024x1024", refit("1024x1024", GenModelInfo.Kind.image))
         // 1152x1536 is 3:4, and the video ladder spells that 864x1152.
         assertEquals("864x1152", refit("1152x1536", GenModelInfo.Kind.video))
-        // The video ladder has no 3:2, so an image frame of that shape falls to landscape.
-        assertEquals("1344x768", refit("1536x1024", GenModelInfo.Kind.video))
+        // The video ladder has no 3:2, so an image frame of that shape takes 4:3 rather than 16:9.
+        assertEquals("1152x864", refit("1536x1024", GenModelInfo.Kind.video))
         // A video's square is the image ladder's square, spelled in its own pixels.
         assertEquals("1024x1024", refit("960x960", GenModelInfo.Kind.image))
+        // A clip's own size is not a frame these models take, so the chip that offers it lands on a
+        // rung: a phone's portrait clip is 9:16 by the label and 4:7 by the pixels.
+        assertEquals("768x1344", refit("1080x1920", GenModelInfo.Kind.video))
+        assertEquals("1344x768", refit("1920x1080", GenModelInfo.Kind.video))
+        assertEquals("960x960", refit("2160x2160", GenModelInfo.Kind.video))
+        // An elongated clip has no rung near it, so it takes the landscape one rather than off-grid.
+        assertEquals("1344x768", refit("2560x1080", GenModelInfo.Kind.video))
         assertEquals(6, frames(GenModelInfo.Kind.image).size)
         assertEquals(5, frames(GenModelInfo.Kind.video).size)
     }

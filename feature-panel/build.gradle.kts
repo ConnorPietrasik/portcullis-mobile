@@ -33,8 +33,10 @@ dependencies {
     // :core-ui exposes Compose as api, which is what a screen here compiles against.
     implementation(project(":core-ui"))
     api(project(":core-network"))
-    // The composer's picture door: the shrink at create's gates, and the picker's result contracts.
+    // The composer's picture and clip doors: the shrink at create's gates, the export that scales a
+    // source clip, and the picker's result contracts.
     implementation(project(":core-images"))
+    implementation(project(":core-video"))
     implementation(libs.androidx.activity.compose)
 
     // The generated models are @Serializable and carry JsonElement in their
