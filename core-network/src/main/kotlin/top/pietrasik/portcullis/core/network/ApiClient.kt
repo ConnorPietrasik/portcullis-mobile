@@ -1,6 +1,7 @@
 package top.pietrasik.portcullis.core.network
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -15,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okio.BufferedSource
 import java.io.IOException
 import java.io.OutputStream
 import java.time.Duration
@@ -77,14 +79,42 @@ class ApiClient(private val client: OkHttpClient) {
     }
 
     /**
+     * Reads a body that never ends: [read] runs over it until it ends or the caller goes away. A
+     * successful body is never held; only a refusal is read whole, to reach the detail in it.
+     *
+     * The read timeout is the caller's to set, because what counts as a stall is the server's —
+     * derive one with [withReadTimeout] for a call that outlasts a poll's.
+     */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun stream(
+        request: Request,
+        read: suspend (BufferedSource) -> Unit,
+    ): ApiResponse<Unit> = withContext(Dispatchers.IO) {
+        val call = client.newCall(request)
+        // The read below blocks a thread, so it is still waiting when the cancellation arrives and
+        // nothing else will tear the call down: the cancellation has to do it. The ordinary
+        // completion handler waits on the completion that this is what unblocks.
+        coroutineContext.job.invokeOnCompletion(onCancelling = true) {
+            if (it != null) call.cancel()
+        }
+        call.execute().use { raw ->
+            when {
+                !raw.isSuccessful -> ApiResponse.Refused(raw.code, refusalBody(raw.body.string()))
+                else -> ApiResponse.Success(read(raw.body.source()), raw.header("ETag"))
+            }
+        }
+    }
+
+    /**
      * Sends one request and copies a successful body into [to], which stays the caller's to close.
      *
      * The copy goes in chunks rather than into memory, because a stored file is only bounded by the
      * disk behind it. Cancelling the caller cancels the call, which unblocks a stalled read.
      */
+    @OptIn(InternalCoroutinesApi::class)
     suspend fun copyTo(request: Request, to: OutputStream): ApiResponse<Unit> = withContext(Dispatchers.IO) {
         val call = client.newCall(request)
-        coroutineContext.job.invokeOnCompletion { if (it != null) call.cancel() }
+        coroutineContext.job.invokeOnCompletion(onCancelling = true) { if (it != null) call.cancel() }
         call.execute().use { raw ->
             when {
                 !raw.isSuccessful -> ApiResponse.Refused(raw.code, refusalBody(raw.body.string()))

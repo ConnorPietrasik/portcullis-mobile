@@ -104,5 +104,5 @@ private fun <T> Poll<T>.after(attempt: Attempt<T>): Poll<T> = when (attempt) {
 }
 
 /** A refusal's `detail` is a string on one service and a list on another; neither is worth a crash. */
-private val JsonElement?.text: String?
+internal val JsonElement?.text: String?
     get() = (this as? JsonPrimitive)?.content
