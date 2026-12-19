@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.delay
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.ui.OnScreenEffect
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
@@ -56,7 +56,7 @@ internal fun HomeScreen(
     // cached verdict has expired, which is how a probe that ran while the phone was asleep gets
     // answered again without waiting for the network to change.
     var verdict by remember { mutableStateOf(lan.verdict()) }
-    LaunchedEffect(Unit) {
+    OnScreenEffect {
         while (true) {
             lan.refresh()
             verdict = lan.verdict()

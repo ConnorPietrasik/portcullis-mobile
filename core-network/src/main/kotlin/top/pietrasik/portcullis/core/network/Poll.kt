@@ -73,11 +73,15 @@ fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend () -> ApiRe
 /**
  * One call that is not a poll, mapped the way a poll's attempt is.
  *
+ * [cached] is the body of the endpoint's last success: what a 304 leaves standing, and what a
+ * refusal leaves on screen.
+ *
  * A button's refusal comes back a [PollFailure] like any other's, so a caller reads a session-gone
  * one the same way it reads a poll's — deciding what ends the session is the caller's call, not
  * this function's.
  */
-suspend fun <T> once(fetch: suspend () -> ApiResponse<T>): Poll<T> = Poll<T>().after(attempt(fetch))
+suspend fun <T> once(cached: T? = null, fetch: suspend () -> ApiResponse<T>): Poll<T> =
+    Poll(cached).after(attempt(fetch))
 
 private suspend fun <T> attempt(fetch: suspend () -> ApiResponse<T>): Attempt<T> = try {
     Attempt.Answered(fetch())

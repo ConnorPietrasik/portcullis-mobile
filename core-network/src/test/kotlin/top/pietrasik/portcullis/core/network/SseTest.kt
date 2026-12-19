@@ -50,6 +50,8 @@ class SseTest {
 
     private fun get() = Request.Builder().url(server.url("/api/v1/events")).build()
 
+    private fun atHead() = Request.Builder().url(server.url("/api/v1/events?head=1")).build()
+
     @Test
     fun `a frame arrives as the wire spelled it`() = runTest {
         server.enqueue(stream("""id: 41
@@ -97,6 +99,17 @@ data: two
         assertEquals(2, updates.size)
         assertNull(server.takeRequest().headers[LAST_EVENT_ID])
         assertEquals("41", server.takeRequest().headers[LAST_EVENT_ID])
+    }
+
+    @Test
+    fun `a reconnect with no cursor uses the re-attach rather than the first ask`() = runTest {
+        server.enqueue(refuse(503, "shutting down"))
+        server.enqueue(stream("id: 42\nevent: agent_end\ndata: {}\n\n"))
+
+        api.sse(atHead(), SILENT_MILLIS, reattach = get()).take(2).toList()
+
+        assertEquals("/api/v1/events?head=1", server.takeRequest().target)
+        assertEquals("/api/v1/events", server.takeRequest().target)
     }
 
     @Test

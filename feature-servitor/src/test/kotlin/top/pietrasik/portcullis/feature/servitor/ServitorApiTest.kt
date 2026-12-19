@@ -1,5 +1,7 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -75,5 +77,53 @@ class ServitorApiTest {
         val answer = api.sessions()
 
         assertEquals(PollFailure.Refused(403, "admins only"), answer.failure)
+    }
+
+    // The listing revalidates, so an unchanged one costs headers rather than rows.
+    @Test
+    fun `the listing revalidates, and a 304 leaves the list standing`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("ETag", "\"rows-7\"").body(fixture("sessions")).build(),
+        )
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.sessions()
+        val second = api.sessions()
+
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals("\"rows-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+    }
+
+    @Test
+    fun `the stream is opened at the head`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 41\nevent: started\ndata: {}\n\n").build(),
+        )
+
+        api.events(NEVER_SILENT_MILLIS).take(1).toList()
+
+        val request = server.takeRequest()
+        assertEquals("/api/v1/events?head=1", request.target)
+        assertEquals("text/event-stream", request.headers["Accept"])
+    }
+
+    @Test
+    fun `a connect that carries no frame re-attaches without the head`() = runTest {
+        server.enqueue(MockResponse.Builder().code(503).build())
+        server.enqueue(
+            MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 41\nevent: started\ndata: {}\n\n").build(),
+        )
+
+        api.events(NEVER_SILENT_MILLIS).take(2).toList()
+
+        assertEquals("/api/v1/events?head=1", server.takeRequest().target)
+        assertEquals("/api/v1/events", server.takeRequest().target)
+    }
+
+    private companion object {
+        /** Not the feed's silence budget: nothing here waits on one, so the read timeout never fires. */
+        const val NEVER_SILENT_MILLIS = 3_600_000L
     }
 }

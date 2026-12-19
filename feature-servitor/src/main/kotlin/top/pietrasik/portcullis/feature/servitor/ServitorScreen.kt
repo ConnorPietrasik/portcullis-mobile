@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +16,7 @@ import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.OnScreenEffect
 import top.pietrasik.portcullis.core.ui.R as UiR
 import top.pietrasik.portcullis.core.ui.ReadingState
 import top.pietrasik.portcullis.core.ui.RefusalEffect
@@ -29,11 +29,13 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 /** One card per session the server still holds. */
 @Composable
 fun ServitorScreen(api: ServitorApi, onSessionGone: () -> Unit) {
-    // There is no poll to retry a failed fetch, so the screen carries its own attempt count.
+    // Nothing here polls: the stream says when the list moved, and these two counters restart the
+    // feed when a `gap` ends it or a fetch never answered.
+    var reopened by remember(api) { mutableIntStateOf(0) }
     var attempt by remember(api) { mutableIntStateOf(0) }
     var poll by remember(api) { mutableStateOf(Poll<SessionList>()) }
 
-    LaunchedEffect(api, attempt) { poll = api.sessions() }
+    OnScreenEffect(api, attempt, reopened) { sessionFeed(api) { reopened++ }.collect { poll = it } }
     RefusalEffect(poll.failure.isSessionGone, onSessionGone)
 
     ScaffoldScreen(

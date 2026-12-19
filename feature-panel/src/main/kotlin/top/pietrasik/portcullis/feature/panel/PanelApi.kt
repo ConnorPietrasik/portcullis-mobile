@@ -12,6 +12,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.ApiResponse
+import top.pietrasik.portcullis.core.network.Held
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
@@ -76,14 +77,12 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     private val writes = api.withReadTimeout(Duration.ofSeconds(ACTION_TIMEOUT_SEC))
 
     /**
-     * What each request last answered with: the body a 304 leaves standing, and the etag naming it.
+     * What each route last answered with; an entry holds nothing until its first success.
      *
      * A poll resumes on whichever dispatcher its collector runs on, so the entries are concurrent
      * rather than confined to one thread by luck.
      */
-    private val held = ConcurrentHashMap<String, Held>()
-
-    private class Held(val body: Any, val etag: String?)
+    private val held = ConcurrentHashMap<String, Held<Any>>()
 
     @Suppress("UNCHECKED_CAST") // The route is the key the body was stored under.
     private fun <T> cached(key: String): T? = held[key]?.body as T?
@@ -325,8 +324,8 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     /**
      * [key] is the route as it goes on the wire, query included, and names the [held] entry.
      *
-     * [revalidate] sends the etag that entry already holds, and [cache] false leaves the entry
-     * alone — for a call whose answer must never stand in for the next one's.
+     * [revalidate] sends the etag that entry already holds, and [cache] false neither reads nor
+     * writes it — for a call whose answer must never stand in for the next one's.
      */
     private suspend fun <T : Any> send(
         key: String,
@@ -335,10 +334,11 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         cache: Boolean = true,
     ): ApiResponse<T> {
         val url = requireNotNull(base.resolve(key)) { "panel base must be absolute: $base" }
-        val etag = held[key]?.etag?.takeIf { revalidate }
-        val request = Request.Builder().url(url).apply { etag?.let { header("If-None-Match", it) } }.build()
-        return api.send(request, decode)
-            .also { if (cache && it is ApiResponse.Success) held[key] = Held(it.body, it.etag) }
+        // A route that does neither gets no entry, or a key carrying a server-minted id would stay in
+        // the map for the life of the process.
+        val entry = if (revalidate || cache) held.computeIfAbsent(key) { Held() } else null
+        val request = Request.Builder().url(url).also { if (revalidate) entry?.revalidating(it) }.build()
+        return api.send(request, decode).also { if (cache) entry?.remember(it) }
     }
 
     /** A POST, encoded as JSON when the route takes a body and left empty when it does not. */

@@ -18,10 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +37,7 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.OnScreenEffect
 import top.pietrasik.portcullis.core.ui.ReadingState
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
@@ -51,7 +50,6 @@ import top.pietrasik.portcullis.feature.panel.models.Metrics
 import top.pietrasik.portcullis.feature.panel.models.Proc
 import top.pietrasik.portcullis.feature.panel.models.UpdateState
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import java.math.BigDecimal
 import kotlin.math.roundToInt
 
@@ -457,11 +455,11 @@ internal class Polling<T> internal constructor(private val latest: MutableState<
 }
 
 /**
- * [Polling] for one endpoint, collected while [active] and stopped when it is not.
+ * [Polling] for one endpoint, collected while [active] and the app is in the foreground.
  *
- * The collection is a `LaunchedEffect` rather than `collectAsState`, which keys its collection on the
- * flow: a flow built in the composition would be torn down and restarted by its own first result.
- * Leaving composition cancels it, and so the request in flight.
+ * The collection is not a `collectAsState`, which keys its collection on the flow: a flow built in
+ * the composition would be torn down and restarted by its own first result. Leaving composition
+ * cancels it, and so the request in flight.
  *
  * [key] is what the endpoint was asked about, for an endpoint whose answer depends on something the
  * screen chooses. A new key starts empty rather than showing the last body under a question it does
@@ -475,17 +473,19 @@ internal fun <T> polled(
     fetch: PanelApi.() -> Flow<Poll<T>>,
 ): Polling<T> {
     val latest = remember(api, key) { mutableStateOf(Poll<T>()) }
-    LaunchedEffect(api, active, key) {
-        if (active) api.fetch().collect { latest.value = it }
-    }
+    OnScreenEffect(api, active, key) { if (active) api.fetch().collect { latest.value = it } }
     return remember(latest) { Polling(latest) }
 }
 
 /** [polled] for the one endpoint this screen also trends: the bodies ride along with each answer. */
 @Composable
-private fun tracedMetrics(api: PanelApi, watching: Boolean): State<Traced> =
-    remember(api, watching) { if (watching) api.metrics().traced() else emptyFlow() }
-        .collectAsState(Traced())
+private fun tracedMetrics(api: PanelApi, watching: Boolean): State<Traced> {
+    val traced = remember(api) { mutableStateOf(Traced()) }
+    OnScreenEffect(api, watching) {
+        if (watching) api.metrics().traced().collect { traced.value = it }
+    }
+    return traced
+}
 
 /** A slab that polls its own endpoint, and so acts on its own refusal. */
 @Composable

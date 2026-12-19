@@ -34,13 +34,15 @@ sealed interface StreamUpdate {
 /**
  * Reads [request] as a stream and reconnects on its own until the collector goes away.
  *
- * The first connect is [request] as given and every later one repeats it with `Last-Event-ID`, once
- * a frame has carried one. The header is what a resume rides and the url is not: a server that puts
- * the header above its own `?after=` would otherwise replay everything already consumed on every
- * blip of the link.
+ * The first connect is [request] as given, every later one is [reattach], and either carries
+ * `Last-Event-ID` once a frame has named a position. The header is what a resume rides and the url
+ * is not: a server that puts the header above its own `?after=` would replay everything already
+ * consumed on every blip of the link.
  *
- * The cursor belongs to one collection. A screen re-opened re-attaches from whatever [request]
- * says, because a stream that skipped what happened while it was closed would hide it.
+ * [reattach] is its own argument because an ask that names where to start is not repeatable —
+ * sending it again claims a position the reader never earned. The cursor belongs to one collection,
+ * so a re-opened screen starts from its own first ask rather than from a position a closed stream
+ * skipped.
  *
  * [silentTimeoutMillis] is how long a body may send nothing before the read fails. Nothing else
  * tells a live stream from a dead link, and a poll's timeout would kill a healthy idle one.
@@ -48,18 +50,21 @@ sealed interface StreamUpdate {
 fun ApiClient.sse(
     request: Request,
     silentTimeoutMillis: Long,
+    reattach: Request = request,
 ): Flow<StreamUpdate> = channelFlow {
     // One derived client for the whole collection, so a reconnect reuses it rather than rebuilding.
     val reader = withReadTimeout(Duration.ofMillis(silentTimeoutMillis))
     var cursor: String? = null
     var wait = BackoffMillis
+    var ask = request
     while (true) {
         var alive = false
-        val failure = reader.attempt(request, cursor, onLine = { alive = true }) { frame ->
+        val failure = reader.attempt(ask, cursor, onLine = { alive = true }) { frame ->
             // Only a frame that names a position moves the cursor.
             frame.id?.let { cursor = it }
             send(StreamUpdate.Frame(frame))
         }
+        ask = reattach
         if (failure != null) {
             send(StreamUpdate.Failed(failure))
             if (failure is PollFailure.Refused && failure.status in TerminalStatuses) return@channelFlow
