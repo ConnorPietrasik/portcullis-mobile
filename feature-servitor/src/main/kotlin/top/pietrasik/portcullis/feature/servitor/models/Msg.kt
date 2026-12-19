@@ -29,7 +29,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 /**
- * One active-branch row: a message, or a compaction marker between messages. Bodies arrive whole only for a subscriber that asked (``?want=thinking,tools,compaction``); a withheld one is empty with its size left behind.
+ * One active-branch row: a message, or a compaction marker between messages. Bodies arrive whole only for a body a subscriber asked for — ``?want=`` takes one entry per ask: a category (``thinking``, ``tools``, ``compaction``), one ``tool:<toolCallId>`` per call it is showing, or one ``think:<id>`` per message whose reasoning it is showing — and a withheld one is empty with its size left behind.
  *
  * @param id
  * @param parentId

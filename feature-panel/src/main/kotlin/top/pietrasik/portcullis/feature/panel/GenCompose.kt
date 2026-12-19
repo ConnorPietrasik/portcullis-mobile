@@ -36,8 +36,12 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.apiJson
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
@@ -78,10 +82,10 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
             backdrop = { StoneWall(Modifier.matchParentSize()) },
         ) {
             val overview = polled(api) { gen(PanelApi.FLEET_MS) }
-            RefusalEffect(overview.value.failure, onSessionGone)
+            RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
             val send = remember(api) { Send() }
-            RefusalEffect(send.failure, onSessionGone)
+            RefusalEffect(send.failure.isSessionGone, onSessionGone)
 
             States(overview.value) { view ->
                 val model = resolveModel(view, draft.value.model)

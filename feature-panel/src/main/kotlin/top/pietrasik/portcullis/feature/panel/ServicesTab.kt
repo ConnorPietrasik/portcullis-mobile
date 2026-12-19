@@ -24,9 +24,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.ActionResult
 import top.pietrasik.portcullis.feature.panel.models.Actions
@@ -56,14 +60,14 @@ internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, onSess
     var definedOpen by rememberFold(folds, "panel.defined", true)
 
     val pool = polled(api, gpusOpen || instancesOpen) { gpus() }
-    RefusalEffect(pool.value.failure, onSessionGone)
+    RefusalEffect(pool.value.failure.isSessionGone, onSessionGone)
 
     val containers = polled(api, containersOpen || definedOpen) { containers() }
-    RefusalEffect(containers.value.failure, onSessionGone)
+    RefusalEffect(containers.value.failure.isSessionGone, onSessionGone)
 
     // Which actions ask before they run is panel-do's answer and not this screen's opinion.
     val registry = polled(api) { actions() }
-    RefusalEffect(registry.value.failure, onSessionGone)
+    RefusalEffect(registry.value.failure.isSessionGone, onSessionGone)
 
     // The controls are held above the tabs, so their busy guard and last outcome outlive a trip
     // away. The polls they consult are attached while this tab is composed, so a mutation's fresh
@@ -73,7 +77,7 @@ internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, onSess
         onDispose { controls.detach(pool, registry) }
     }
     // A mutation's 401 ends the session the way a poll's does.
-    RefusalEffect(controls.failure, onSessionGone)
+    RefusalEffect(controls.failure.isSessionGone, onSessionGone)
 
     GpusSection(api, pool, controls, onSessionGone, gpusOpen) { gpusOpen = !gpusOpen }
     InstancesSection(api, pool, controls, instancesOpen) { instancesOpen = !instancesOpen }
@@ -206,7 +210,7 @@ private fun GpusSection(
     onToggle: () -> Unit,
 ) {
     val readings = polled(api, open) { metrics(PanelApi.GLANCE_MS) }
-    RefusalEffect(readings.value.failure, onSessionGone)
+    RefusalEffect(readings.value.failure.isSessionGone, onSessionGone)
 
     Section(R.string.panel_gpus, open, onToggle, readings.value) { metrics ->
         val cards = metrics.gpus
@@ -554,7 +558,7 @@ private fun DefinedSection(
     onToggle: () -> Unit,
 ) {
     val defined = polled(api, open) { stackServices() }
-    RefusalEffect(defined.value.failure, onSessionGone)
+    RefusalEffect(defined.value.failure.isSessionGone, onSessionGone)
 
     Section(R.string.panel_defined, open, onToggle, defined.value) { services ->
         val running = containers.value.body
@@ -649,12 +653,13 @@ private fun Action(controls: Controls, text: String, onClick: () -> Unit) {
 private fun Outcome(controls: Controls, where: Where) {
     val answer = controls.answer(where) ?: return
     val failed = (answer.body as? ActionResult)?.takeUnless { it.ok }
+    val failure = answer.failure
     val text = when {
         failed != null -> failed.stderr.lineSequence().lastOrNull(String::isNotBlank)?.trim()
             ?: stringResource(R.string.panel_action_failed)
-        answer.failure != null ->
-            (answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
-                ?: stringResource(answer.failure.messageRes)
+        failure != null ->
+            (failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                ?: stringResource(failure.messageRes)
         else -> null
     }
     text?.let { Footnote(it, Tone.Crit) }

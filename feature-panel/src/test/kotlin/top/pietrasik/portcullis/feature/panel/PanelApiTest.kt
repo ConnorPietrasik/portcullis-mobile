@@ -19,6 +19,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.feature.panel.models.GenActiveJob
 import top.pietrasik.portcullis.feature.panel.models.GenAutotag
 import top.pietrasik.portcullis.feature.panel.models.GenBatchResult

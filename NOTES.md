@@ -2,13 +2,11 @@
 
 What the unbuilt pieces need, and the research behind them. Nothing here is enforced by code yet.
 
-## VNC panel
+## Servitor browser control
 
-Servitor's viewer is raw RFB bytes over a WebSocket (`app/api/app.py` — `WS /api/v1/sessions/{id}/browser/ws`, proxied to the slot's x11vnc), not a proprietary protocol. So the transport is an ordinary WebSocket, OkHttp reaches it and gets the LAN DNS override for free, and it renders into a Compose canvas.
+Deferred to a planning session of its own; the rest of Servitor is planned in PLAN-servitor.md. The phone needs full control eventually. What is undecided is how input reaches the slot.
 
-Servitor's document has no OpenAPI medium for that endpoint at all, and a test pins the absence, so it is hand-written whatever else generates.
-
-Library landscape, checked December 2026 — no drop-in:
+`WS /api/v1/sessions/{sid}/browser/ws` is raw RFB bytes proxied to the slot's x11vnc. The document has no medium for it and a test pins that absence, so it is hand-written whatever else generates. Library landscape, checked December 2026 — no drop-in:
 
 - `libvncclient` — no client-side WebSocket support (server-side only), so a separate WS→TCP bridge.
 - `tigervnc-java-oculix` (Apr 2026, the newest option) — pure Java RFB, but GPL v2, and its headless API renders into `java.awt.image.BufferedImage`, which Android does not provide. Only the protocol layer would port.

@@ -49,6 +49,10 @@ import coil3.compose.SubcomposeAsyncImage
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.feature.panel.models.GenBatchResult
 import top.pietrasik.portcullis.feature.panel.models.GenJob
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard
@@ -74,13 +78,13 @@ internal fun GenViewer(
 ) {
     val record = remember(api, job.id) { mutableStateOf(Poll<GenJob>()) }
     LaunchedEffect(api, job.id) { record.value = api.genJob(job.id) }
-    RefusalEffect(record.value.failure, onSessionGone)
+    RefusalEffect(record.value.failure.isSessionGone, onSessionGone)
 
     val removal = remember(api, job.id) { Curate() }
     val context = LocalContext.current
     val save = remember(api, job.id) { Download(context.applicationContext) }
-    RefusalEffect(save.failure, onSessionGone)
-    RefusalEffect(removal.refusal, onSessionGone)
+    RefusalEffect(save.failure.isSessionGone, onSessionGone)
+    RefusalEffect(removal.refusal.isSessionGone, onSessionGone)
     // A removal that took the record with it has nothing left to look at.
     LaunchedEffect(removal.gone) {
         if (removal.gone) {

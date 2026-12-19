@@ -10,7 +10,6 @@
     <string name="panel_unreachable">Could not reach the panel.</string>
     <string name="panel_refused">The panel refused this request.</string>
     <string name="panel_timed_out">The panel gave up waiting for the action.</string>
-    <string name="panel_session_gone">The edge no longer accepts this session. Sign out and back in.</string>
     <string name="panel_action_failed">The action failed without saying why.</string>
 
     <string name="panel_machine">Machine</string>

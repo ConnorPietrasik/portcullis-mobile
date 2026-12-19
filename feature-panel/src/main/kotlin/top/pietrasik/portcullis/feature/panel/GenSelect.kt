@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.panel.models.GenBatchResult
 import top.pietrasik.portcullis.feature.panel.models.GenBatchResults
 import top.pietrasik.portcullis.feature.panel.models.GenJobCard

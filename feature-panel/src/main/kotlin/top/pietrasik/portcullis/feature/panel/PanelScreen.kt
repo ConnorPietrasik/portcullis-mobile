@@ -34,14 +34,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
-import top.pietrasik.portcullis.core.ui.ErrorState
 import top.pietrasik.portcullis.core.ui.Folds
-import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.ReadingState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.core.ui.rememberFold
+import top.pietrasik.portcullis.core.ui.R as UiR
 import top.pietrasik.portcullis.feature.panel.models.Disk
 import top.pietrasik.portcullis.feature.panel.models.Metrics
 import top.pietrasik.portcullis.feature.panel.models.Proc
@@ -123,7 +127,7 @@ private fun StatsTab(api: PanelApi, folds: Folds, onSessionGone: () -> Unit) {
     var storageOpen by rememberFold(folds, "panel.storage", true)
 
     val machine = tracedMetrics(api, machineOpen || storageOpen)
-    RefusalEffect(machine.value.poll.failure, onSessionGone)
+    RefusalEffect(machine.value.poll.failure.isSessionGone, onSessionGone)
 
     MachineSlab(machine.value, machineOpen) { machineOpen = !machineOpen }
     StorageSlab(machine.value.poll, storageOpen) { storageOpen = !storageOpen }
@@ -387,7 +391,7 @@ private fun ProcessesSection(api: PanelApi, folds: Folds, onSessionGone: () -> U
     var sort by rememberSaveable { mutableStateOf(ProcSort.Cpu) }
 
     val poll = polled(api, open) { procs() }
-    RefusalEffect(poll.value.failure, onSessionGone)
+    RefusalEffect(poll.value.failure.isSessionGone, onSessionGone)
 
     Slab(onClick = { open = !open }) {
         Header(stringResource(R.string.panel_procs), open)
@@ -483,14 +487,6 @@ private fun tracedMetrics(api: PanelApi, watching: Boolean): State<Traced> =
     remember(api, watching) { if (watching) api.metrics().traced() else emptyFlow() }
         .collectAsState(Traced())
 
-/** A dropped session is not something a retry fixes, so the caller leaves rather than showing a screen that can only say so. */
-@Composable
-internal fun RefusalEffect(failure: PollFailure?, onSessionGone: () -> Unit) {
-    LaunchedEffect(failure) {
-        if (failure?.isSessionGone == true) onSessionGone()
-    }
-}
-
 /** A slab that polls its own endpoint, and so acts on its own refusal. */
 @Composable
 internal fun <T> Collapsible(
@@ -504,7 +500,7 @@ internal fun <T> Collapsible(
 ) {
     var open by rememberFold(folds, foldKey, true)
     val poll = polled(api, open, fetch = fetch)
-    RefusalEffect(poll.value.failure, onSessionGone)
+    RefusalEffect(poll.value.failure.isSessionGone, onSessionGone)
     Section(title, open, { open = !open }, poll.value, content)
 }
 
@@ -614,11 +610,9 @@ internal fun <T> Section(
 /** What a poll shows before it has answered: the reading, the refusal, or the wait for it. */
 @Composable
 internal fun <T> States(poll: Poll<T>, content: @Composable (T) -> Unit) {
-    when {
-        poll.body != null -> content(poll.body)
-        poll.failure != null -> ErrorState(stringResource(poll.failure.messageRes))
-        else -> LoadingState(stringResource(R.string.panel_loading))
-    }
+    val failure = poll.failure
+    val refusal = if (failure != null) stringResource(failure.messageRes) else null
+    ReadingState(poll.body, refusal, stringResource(R.string.panel_loading), content)
     if (poll.stale) Footnote(stringResource(R.string.panel_stale))
 }
 
@@ -641,8 +635,7 @@ internal fun Why(failure: PollFailure?, refused: String? = null) {
 /** Which wording a failure gets. The resource id, because the screen owns the words. */
 internal val PollFailure.messageRes
     @Composable get() = when {
-        // The vault still holds a session the edge has dropped, so the way out is to start over.
-        isSessionGone -> R.string.panel_session_gone
+        isSessionGone -> UiR.string.session_gone
         // panel-api answers 504 of its own accord when an action outlives its budget.
         this is PollFailure.Refused && status == 504 -> R.string.panel_timed_out
         this is PollFailure.Refused -> R.string.panel_refused

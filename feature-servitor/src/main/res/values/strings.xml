@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="servitor_title">Servitor</string>
+    <string name="servitor_reading">Reading the sessions…</string>
+    <string name="servitor_empty">No sessions.</string>
+    <string name="servitor_refused">Servitor refused this request.</string>
+    <string name="servitor_unreadable">Could not read the sessions.</string>
+    <string name="servitor_retry">Try again</string>
+</resources>

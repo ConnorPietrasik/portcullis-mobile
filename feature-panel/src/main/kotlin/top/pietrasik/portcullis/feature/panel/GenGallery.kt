@@ -53,8 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.source.MediaSource
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.LocalBodyTop
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.feature.panel.models.GenAutotag
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
@@ -113,7 +116,7 @@ internal fun GallerySection(
     val asked = Question(filter, since, listed, walk.cursor, query)
     val choosing = rememberSaveable(asked, saver = SelectionSaver) { Selection() }
     val page = polled(api, open, asked) { genJobs(filter, since, listed, walk.cursor, query) }
-    RefusalEffect(page.value.failure, onSessionGone)
+    RefusalEffect(page.value.failure.isSessionGone, onSessionGone)
 
     // A turn empties the page and drags the scroll to the top with it: a stepped walk is
     // remembered, and the row under the cards puts the scroll back once the new page has landed.
@@ -123,8 +126,8 @@ internal fun GallerySection(
     val step: (Walk) -> Unit = { stepped = it; walk = it }
     val restore = rememberCoroutineScope()
 
-    RefusalEffect(batch.refusal, onSessionGone)
-    RefusalEffect(zip.failure, onSessionGone)
+    RefusalEffect(batch.refusal.isSessionGone, onSessionGone)
+    RefusalEffect(zip.failure.isSessionGone, onSessionGone)
 
     // What the select is on, in the page's own order.
     val held = choosing.ids

@@ -30,6 +30,7 @@ import top.pietrasik.portcullis.core.network.XhrHint
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
+import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -131,6 +132,10 @@ object AppModule {
     @Singleton
     fun panel(api: ApiClient): PanelApi = PanelApi(api, PANEL_API)
 
+    @Provides
+    @Singleton
+    fun servitor(api: ApiClient): ServitorApi = ServitorApi(api, SERVITOR_API)
+
     /** Every routed hostname ends in this, which is the only thing the override matches on. */
     const val DOMAIN = "pietrasik.top"
 
@@ -139,6 +144,12 @@ object AppModule {
 
     /** The panel's API. Host-only bind behind the edge, so the same suffix rule reaches it. */
     val PANEL_API = "https://panel.$DOMAIN/api/".toHttpUrl()
+
+    /**
+     * Servitor's API. The route rewrites no path, so unlike [PANEL_API] the base carries no `/api/`
+     * and each path states the version itself.
+     */
+    val SERVITOR_API = "https://servitor.$DOMAIN".toHttpUrl()
 }
 
 /**

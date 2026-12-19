@@ -46,6 +46,7 @@ import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
+import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import javax.inject.Inject
 
@@ -66,6 +67,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var panel: PanelApi
+
+    @Inject
+    lateinit var servitor: ServitorApi
 
     @Inject
     lateinit var images: ImageLoader
@@ -125,7 +129,7 @@ class MainActivity : ComponentActivity() {
                 // offers the portal, and an open one gets the app.
                 when (session) {
                     is StoredSession.Ready ->
-                        SignedIn(lan, panel, images, sources, folds, pageLimit, signOut, onSessionRead)
+                        SignedIn(lan, panel, servitor, images, sources, folds, pageLimit, signOut, onSessionRead)
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -172,6 +176,7 @@ private fun LockedScreen(onUnlock: () -> Unit) {
 private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
+    servitor: ServitorApi,
     images: ImageLoader,
     sources: MediaSource.Factory,
     folds: Folds,
@@ -242,7 +247,7 @@ private fun SignedIn(
                     GenSettingsScreen(api = panel, listed = pageLimit, onSessionGone = onSessionGone)
                 }
             }
-            entry<Servitor> { ServitorScreen() }
+            entry<Servitor> { ServitorScreen(api = servitor, onSessionGone = onSessionGone) }
             entry<Shrink> { ShrinkScreen() }
         },
     )

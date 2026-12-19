@@ -30,8 +30,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.apiJson
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
@@ -68,13 +72,13 @@ fun GenSettingsScreen(api: PanelApi, listed: PageLimit, onSessionGone: () -> Uni
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
         val overview = polled(api) { gen(PanelApi.FLEET_MS) }
-        RefusalEffect(overview.value.failure, onSessionGone)
+        RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
         // The edits outlive the sections that raise them, and die with the page: what they hold is
         // what the server would be given, and a revisit reads it afresh.
         val edits = rememberSaveable(api, stateSaver = EditsSaver) { mutableStateOf(Edits()) }
         val save = remember(api) { Save() }
-        RefusalEffect(save.failure, onSessionGone)
+        RefusalEffect(save.failure.isSessionGone, onSessionGone)
         // A model the fleet drops mid-session would otherwise strand an edit no control can reach again.
         LaunchedEffect(overview.value) {
             overview.value.body?.let { body -> edits.value = edits.value.pruned(body) }

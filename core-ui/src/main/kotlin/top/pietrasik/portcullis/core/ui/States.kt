@@ -39,3 +39,13 @@ fun EmptyState(message: String) {
 fun ErrorState(message: String) {
     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 }
+
+/** Which of the three one endpoint is showing: its body, its refusal, or the wait for it. */
+@Composable
+fun <T> ReadingState(body: T?, refusal: String?, waiting: String, content: @Composable (T) -> Unit) {
+    when {
+        body != null -> content(body)
+        refusal != null -> ErrorState(refusal)
+        else -> LoadingState(waiting)
+    }
+}

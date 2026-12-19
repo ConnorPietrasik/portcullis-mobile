@@ -2,6 +2,7 @@ package top.pietrasik.portcullis.feature.panel
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.feature.panel.models.Metrics
 
 /**

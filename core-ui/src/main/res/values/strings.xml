@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_gone">The edge no longer accepts this session. Sign out and back in.</string>
+</resources>

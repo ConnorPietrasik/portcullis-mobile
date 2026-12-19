@@ -1,5 +1,5 @@
 # Portcullis Mobile
-An Android app for Portcullis and Servitor - our self-hosted services, both served behind one reverse proxy. AGENTS.md carries the constraints and the rejected alternatives; NOTES.md what the unbuilt pieces need.
+An Android app for Portcullis and Servitor - our self-hosted services, both served behind one reverse proxy. AGENTS.md carries the constraints and the rejected alternatives; NOTES.md what the unbuilt pieces need; PLAN-servitor.md the Servitor build order.
 
 ## Toolchain
 The Android toolchain consists of lots of moving parts (JDK, Gradle, Android SDK, AGP, Kotlin compiler) that don't work with each other and change often. The `dev/` scripts pin them to compatible versions, and install them to `$DEVKIT`, so we don't commit about 4GB of third party software.

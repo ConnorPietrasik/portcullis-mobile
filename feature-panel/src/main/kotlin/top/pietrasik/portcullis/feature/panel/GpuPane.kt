@@ -12,9 +12,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.ErrorState
 import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.Slab
 
 /**
@@ -31,8 +33,8 @@ import top.pietrasik.portcullis.core.ui.Slab
 fun GpuPane(api: PanelApi, onSessionGone: () -> Unit) {
     val readings = polled(api) { metrics(PanelApi.GLANCE_MS) }.value
     val pool = polled(api) { gpus() }.value
-    RefusalEffect(readings.failure, onSessionGone)
-    RefusalEffect(pool.failure, onSessionGone)
+    RefusalEffect(readings.failure.isSessionGone, onSessionGone)
+    RefusalEffect(pool.failure.isSessionGone, onSessionGone)
 
     val cards = readings.body?.gpus.orEmpty()
     val claims = claimsOf(cards, pool.body)
@@ -63,12 +65,13 @@ fun GpuPane(api: PanelApi, onSessionGone: () -> Unit) {
             }
         }
 
+        val failure = readings.failure
         when {
             cards.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GpuCards(cards, claims)
             }
             readings.body != null -> EmptyState(stringResource(R.string.panel_gpu_none))
-            readings.failure != null -> ErrorState(stringResource(readings.failure.messageRes))
+            failure != null -> ErrorState(stringResource(failure.messageRes))
             else -> LoadingState(stringResource(R.string.panel_loading))
         }
         if (readings.stale) {

@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.panel.models.Cpu
 import top.pietrasik.portcullis.feature.panel.models.HostInfo
 import top.pietrasik.portcullis.feature.panel.models.Metrics

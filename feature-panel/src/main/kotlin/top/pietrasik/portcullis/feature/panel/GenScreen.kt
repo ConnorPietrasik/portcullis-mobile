@@ -21,8 +21,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.source.MediaSource
 import coil3.ImageLoader
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.core.ui.rememberFold
@@ -77,7 +80,7 @@ fun GenScreen(
         // counts and its vocabulary from it. So one poll serves both, and a screen with the two folds
         // shut spends nothing on the metered link.
         val overview = polled(api, slotsOpen || galleryOpen) { gen() }
-        RefusalEffect(overview.value.failure, onSessionGone)
+        RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
         GallerySection(

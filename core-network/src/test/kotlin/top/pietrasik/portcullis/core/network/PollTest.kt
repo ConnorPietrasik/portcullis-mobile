@@ -1,12 +1,10 @@
-package top.pietrasik.portcullis.feature.panel
+package top.pietrasik.portcullis.core.network
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import top.pietrasik.portcullis.core.network.ApiResponse
-import top.pietrasik.portcullis.core.network.apiJson
 import java.io.IOException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -67,7 +65,7 @@ class PollTest {
         assertEquals(Poll("body"), poll)
     }
 
-    // The panel blips, and a dashboard that blanks itself on a blip is worse than one showing a
+    // The link blips, and a dashboard that blanks itself on a blip is worse than one showing a
     // reading it can label as old, so a failure lands beside the body rather than replacing it.
     @Test
     fun `a failure keeps the last body`() {
@@ -107,8 +105,8 @@ class PollTest {
         assertEquals(PollFailure.Refused(403, "no"), poll.failure)
     }
 
-    // A refusal's detail is a string on panel-api and a list of field errors elsewhere; flattening
-    // it to null must not lose the status, which is the part a screen branches on.
+    // A refusal's detail is a string on one service and a list of field errors on another;
+    // flattening it to null must not lose the status, which is the part a screen branches on.
     @Test
     fun `a refusal with no readable detail still refuses`() {
         val poll = states<Nothing>({ ApiResponse.Refused(422, null) }).last()
@@ -147,7 +145,7 @@ class PollTest {
         assertFalse(PollFailure.Refused(403, null).isSessionGone)
         assertFalse(PollFailure.Unreachable(IOException("dead wifi")).isSessionGone)
         val noFailure: PollFailure? = null
-        assertFalse(noFailure?.isSessionGone == true)
+        assertFalse(noFailure.isSessionGone)
     }
 
     // No retry brings a dropped session back, so the poll ends rather than

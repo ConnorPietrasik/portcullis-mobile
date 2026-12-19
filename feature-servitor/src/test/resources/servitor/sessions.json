@@ -1,0 +1,75 @@
+{
+  "sessions": [
+    {
+      "id": "5f4e7017-2b93-4c1e-8f31-0a6d5c47b219",
+      "display_name": "tidy the migrate script",
+      "named": true,
+      "slot": "slot1",
+      "state": "live",
+      "busy": true,
+      "stable": false,
+      "capabilities": {
+        "capabilities": [
+          "edit",
+          "run"
+        ],
+        "tools": "*",
+        "prompt": null,
+        "browser": true,
+        "lib": false,
+        "preset": "default",
+        "catalogue_sha": "9b2f1c"
+      },
+      "read_only": false,
+      "browser": true,
+      "browser_handoff": null,
+      "interrupted": false,
+      "session_file": "sessions/s-9f2c1a.json",
+      "config_version": "v7",
+      "model": {
+        "provider": "anthropic",
+        "modelId": "claude-sonnet-4-6",
+        "name": "Sonnet"
+      },
+      "update_waiting": false,
+      "new_extensions": [
+        "serve-pages"
+      ],
+      "learnings_pending": 2,
+      "last_activity": 1797051234.5,
+      "live_process": true,
+      "dialogs_pending": 1
+    },
+    {
+      "id": "c1a90d34-77e5-4b8a-9c02-5e8f1a2b6d47",
+      "display_name": "c1a90d34",
+      "named": false,
+      "slot": "slot3",
+      "state": "allocated",
+      "busy": false,
+      "stable": false,
+      "capabilities": {
+        "capabilities": [],
+        "tools": null,
+        "prompt": null,
+        "browser": false,
+        "lib": false,
+        "preset": null,
+        "catalogue_sha": "9b2f1c"
+      },
+      "read_only": false,
+      "browser": false,
+      "browser_handoff": null,
+      "interrupted": false,
+      "session_file": null,
+      "config_version": null,
+      "model": null,
+      "update_waiting": false,
+      "new_extensions": [],
+      "learnings_pending": 0,
+      "last_activity": 1797040001.0,
+      "live_process": false,
+      "dialogs_pending": 0
+    }
+  ]
+}

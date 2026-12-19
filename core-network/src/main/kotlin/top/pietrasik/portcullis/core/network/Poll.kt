@@ -1,4 +1,4 @@
-package top.pietrasik.portcullis.feature.panel
+package top.pietrasik.portcullis.core.network
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -6,13 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import top.pietrasik.portcullis.core.network.ApiResponse
-import top.pietrasik.portcullis.core.network.detail
 
 /**
  * One polled endpoint: the last body that arrived, and the last attempt that did not.
  *
- * A failure does not clear the body. The panel blips, and a dashboard that blanks itself on a blip
+ * A failure does not clear the body. The link blips, and a dashboard that blanks itself on a blip
  * is worse than one showing a reading it knows to be old — so the two are separate fields.
  */
 data class Poll<out T>(
@@ -32,7 +30,7 @@ data class Poll<out T>(
  * Every other failure waits for the next tick. This one has to be acted on, because
  * the app would otherwise stay signed in to a session that no longer exists.
  */
-val PollFailure.isSessionGone: Boolean
+val PollFailure?.isSessionGone: Boolean
     get() = this is PollFailure.Refused && status == UNAUTHORIZED
 
 private const val UNAUTHORIZED = 401
@@ -57,7 +55,7 @@ sealed interface PollFailure {
  * Leaving a screen cancels the collector, which cancels the request in flight — on a metered link
  * that is the difference between a stopped poll and a finished download.
  */
-internal fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend () -> ApiResponse<T>): Flow<Poll<T>> =
+fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend () -> ApiResponse<T>): Flow<Poll<T>> =
     flow {
         var latest = Poll<T>()
         if (cached != null) {
@@ -67,7 +65,7 @@ internal fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend ()
         while (true) {
             latest = latest.after(attempt(fetch))
             emit(latest)
-            if (latest.failure?.isSessionGone == true) return@flow
+            if (latest.failure.isSessionGone) return@flow
             delay(intervalMillis)
         }
     }
@@ -79,7 +77,7 @@ internal fun <T> poll(intervalMillis: Long, cached: T? = null, fetch: suspend ()
  * one the same way it reads a poll's — deciding what ends the session is the caller's call, not
  * this function's.
  */
-internal suspend fun <T> once(fetch: suspend () -> ApiResponse<T>): Poll<T> = Poll<T>().after(attempt(fetch))
+suspend fun <T> once(fetch: suspend () -> ApiResponse<T>): Poll<T> = Poll<T>().after(attempt(fetch))
 
 private suspend fun <T> attempt(fetch: suspend () -> ApiResponse<T>): Attempt<T> = try {
     Attempt.Answered(fetch())
@@ -105,6 +103,6 @@ private fun <T> Poll<T>.after(attempt: Attempt<T>): Poll<T> = when (attempt) {
     }
 }
 
-/** A refusal's `detail` is a string on panel-api and a list elsewhere; neither is worth a crash. */
+/** A refusal's `detail` is a string on one service and a list on another; neither is worth a crash. */
 private val JsonElement?.text: String?
     get() = (this as? JsonPrimitive)?.content
