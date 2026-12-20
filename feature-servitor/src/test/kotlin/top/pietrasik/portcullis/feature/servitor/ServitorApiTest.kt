@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
 import top.pietrasik.portcullis.feature.servitor.models.Released
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
@@ -172,6 +173,41 @@ class ServitorApiTest {
         assertEquals("/api/v1/sessions/s1/prompt", prompt.target)
         assertEquals("""{"text":"tidy it"}""", requireNotNull(prompt.body).utf8())
         assertEquals("/api/v1/sessions/s1/follow-up", server.takeRequest().target)
+    }
+
+    // The pending set carries the full record; the SSE event is only the notification.
+    @Test
+    fun `dialogs decode the pending set`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """{"dialogs":[{"id":"d-1","method":"select","title":"Pick one","options":["Allow","Deny"],"prefill":null,"placeholder":null,"timeout":30000}]} """
+            ).build(),
+        )
+
+        val dialogs = requireNotNull(api.dialogs("s1").body).dialogs
+        assertEquals(1, dialogs.size)
+        assertEquals("d-1", dialogs.single().id)
+        assertEquals(listOf("Allow", "Deny"), dialogs.single().options)
+        assertEquals("/api/v1/sessions/s1/dialogs", server.takeRequest().target)
+    }
+
+    // An answer is `value` for select/input/editor, `confirmed` for confirm, `cancelled` for Cancel;
+    // nothing else rides.
+    @Test
+    fun `an answer posts only what the method takes`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())
+
+        assertTrue(requireNotNull(api.answerDialog("s1", "d-1", DialogAnswerBody(value = "Allow")).body).ok)
+        assertTrue(requireNotNull(api.answerDialog("s1", "d-1", DialogAnswerBody(confirmed = false)).body).ok)
+        assertTrue(requireNotNull(api.answerDialog("s1", "d-1", DialogAnswerBody(cancelled = true)).body).ok)
+
+        val value = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/dialogs/d-1/answer", value.target)
+        assertEquals("""{"value":"Allow"}""", requireNotNull(value.body).utf8())
+        assertEquals("""{"confirmed":false}""", requireNotNull(server.takeRequest().body).utf8())
+        assertEquals("""{"cancelled":true}""", requireNotNull(server.takeRequest().body).utf8())
     }
 
     // Nothing in flight takes a prompt, so the screen picks the route; the server does not refuse the

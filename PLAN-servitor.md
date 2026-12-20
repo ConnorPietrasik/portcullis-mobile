@@ -4,11 +4,11 @@ Remaining build order. `AGENTS.md` carries the constraints.
 
 ## Order
 
-5. Extension dialogs, and the browser handoff badge.
 6. Files: list, download, thumbs, keep / lib, one-shot upload.
 7. Session controls: model, stable, fork, presets, learnings queue.
-8. Browser: ensure / stop / wipe, and watch frames into a canvas. The WS viewer is NOTES.md's, still unplanned.
+8. Browser, view only: status read, and watch frames into a canvas.
 9. Settings: frames on or off, and the screen for the two body settings phase 4 stores — tool bodies and reasoning, each Auto / Always / Never, both Auto by default.
+10. Browser control: ensure / stop / wipe, and hand back (view + clear the handoff). The WS viewer is NOTES.md's, still unplanned.
 
 ## Bytes
 

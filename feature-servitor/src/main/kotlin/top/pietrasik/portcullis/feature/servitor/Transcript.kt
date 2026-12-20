@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineStart
@@ -716,23 +717,49 @@ internal fun sessionDetail(
     sid: String,
     ask: StateFlow<List<String>>,
     fold: Fold,
+    dialogs: PendingDialogs,
+    handoff: MutableState<String?>,
     onGap: () -> Unit,
 ): Flow<Poll<Transcript>> = channelFlow {
     var snapshotAsk = ask.value
     var tailAsk = snapshotAsk.filterNot(Ask::isMessage)
     var cursor: Int? = null
 
+    suspend fun refreshDialogs(): PollFailure? {
+        val result = api.dialogs(sid)
+        val body = result.body
+        val failure = result.failure
+        when {
+            body != null -> {
+                dialogs.refresh(body.dialogs)
+                return null
+            }
+            // A dead process has no parked dialogs.
+            failure is PollFailure.Refused && failure.status == 409 -> {
+                dialogs.refresh(emptyList())
+                return null
+            }
+            // Any other refusal keeps the last set, but surfaces: a 404 means the session is gone.
+            else -> return failure
+        }
+    }
+
     // Snapshot first: its cursor is taken before the row read, so `busy`
     // covers any run the tail would miss.
     val listed = api.messages(sid, snapshotAsk)
     val answered = api.session(sid)
     fold.running = answered.body?.busy == true
+    handoff.value = answered.body?.browserHandoff
     listed.body?.let { fold.snapshot(it.messages) }
     // No snapshot: no body, so the refusal shows instead of an empty session.
     send(Poll(if (listed.body == null) null else fold.transcript.value, listed.failure ?: answered.failure))
-
     // No cursor, no tail: a positionless connect replays the ring.
-    cursor = listed.body?.cursor ?: return@channelFlow
+    cursor = listed.body?.cursor
+    if (cursor == null) {
+        // No tail will refresh them, so drop what the last attach left.
+        dialogs.reset()
+        return@channelFlow
+    }
 
     // Unbounded: a conflated channel could drop the settling frame.
     val signals = Channel<Tail>(Channel.UNLIMITED)
@@ -756,6 +783,8 @@ internal fun sessionDetail(
         }
     }
     startTail()
+    // The pending set seeds after the tail opens, so a slow dialogs read does not hold live frames; they queue.
+    refreshDialogs()
 
     val watching = launch {
         ask.collect { newAsk ->
@@ -795,8 +824,16 @@ internal fun sessionDetail(
                 onGap()
                 break
             }
-            // Settled: re-read puts delta-built rows right.
             var refusal: PollFailure? = null
+            when (signal.event) {
+                DialogPending, DialogAnswered, DialogResolved -> refusal = refreshDialogs()
+                BrowserHandoff -> {
+                    val read = api.session(sid)
+                    read.body?.let { handoff.value = it.browserHandoff }
+                    if (read.body == null) refusal = read.failure
+                }
+            }
+            // Settled: re-read puts delta-built rows right.
             if (signal.event == Settled) {
                 val reread = api.messages(sid, ask.value)
                 reread.body?.let { fold.snapshot(it.messages, keepLive = false) }
@@ -825,6 +862,10 @@ private const val ToolEnd = "tool_execution_end"
 private const val CompactionEnd = "compaction_end"
 private const val AgentStart = "agent_start"
 private const val Settled = "agent_settled"
+private const val DialogPending = "extension_dialog"
+private const val DialogAnswered = "extension_dialog_answered"
+private const val DialogResolved = "extension_dialog_resolved"
+private const val BrowserHandoff = "browser_handoff"
 
 /** The stream's own resync frame, which is not a kind. */
 internal const val Gap = "gap"

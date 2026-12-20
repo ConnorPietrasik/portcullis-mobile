@@ -44,4 +44,9 @@
     <string name="servitor_copied">Copied.</string>
     <string name="servitor_fork_cancelled">Fork cancelled: nothing changed.</string>
     <string name="servitor_fork_failed">The fork did not happen.</string>
+    <string name="servitor_handoff">Browser needs a human: %1$s</string>
+    <string name="servitor_dialogs">Waiting on you</string>
+    <string name="servitor_yes">Yes</string>
+    <string name="servitor_no">No</string>
+    <string name="servitor_submit">Submit</string>
 </resources>

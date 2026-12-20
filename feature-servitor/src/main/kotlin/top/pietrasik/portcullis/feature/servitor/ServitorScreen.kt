@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import top.pietrasik.portcullis.core.network.Poll
@@ -61,7 +63,10 @@ internal fun PollFailure?.messageRes(unreadable: Int): Int = when {
 @Composable
 private fun SessionCard(row: SessionRow, onOpen: (SessionRow) -> Unit) {
     Slab(Modifier.fillMaxWidth(), onClick = { onOpen(row) }) {
-        Text(row.displayName, style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            row.browserHandoff?.let { HandoffBadge(it) }
+        }
         Text(
             buildString {
                 append(row.slot)

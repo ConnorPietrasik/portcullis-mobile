@@ -75,6 +75,8 @@ import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
+import top.pietrasik.portcullis.feature.servitor.models.ExtensionDialog
 import top.pietrasik.portcullis.feature.servitor.models.Msg
 import top.pietrasik.portcullis.feature.servitor.models.ToolImage
 
@@ -92,6 +94,8 @@ fun SessionScreen(
     val link by metering.metering.collectAsState()
     val panels = remember(sid) { Panels() }
     val fold = remember(sid) { Fold() }
+    val dialogs = remember(sid) { PendingDialogs() }
+    val handoff = remember(sid) { mutableStateOf<String?>(null) }
     // Settings half of the ask; a metered link stops asking for bodies it was asking for.
     val categories = openingAsk(bodies.policy(BodyKind.Tools), bodies.policy(BodyKind.Reasoning), link)
     // Live ask: sessionDetail compares each change entry by entry, so a `think:` buy
@@ -103,7 +107,7 @@ fun SessionScreen(
     var attempt by remember(sid) { mutableIntStateOf(0) }
     var poll by remember(sid) { mutableStateOf(Poll<Transcript>()) }
     OnScreenEffect(api, sid, attempt, reopened) {
-        sessionDetail(api, sid, askFlow, fold) { reopened++ }.collect { poll = it }
+        sessionDetail(api, sid, askFlow, fold, dialogs, handoff) { reopened++ }.collect { poll = it }
     }
     RefusalEffect(poll.failure.isSessionGone, onSessionGone)
     RefusalEffect(poll.failure.isReleased, onReleased)
@@ -164,6 +168,38 @@ fun SessionScreen(
         }
     }
 
+    var answering by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun answer(dialog: ExtensionDialog, body: DialogAnswerBody) {
+        if (dialog.id in answering || forking || stopping) return
+        answering = answering + dialog.id
+        scope.launch {
+            try {
+                val result = api.answerDialog(sid, dialog.id, body)
+                when {
+                    result.failure?.isSessionGone == true -> onSessionGone()
+                    // 404 names the session as well as the dialog: the row read runs first
+                    // server-side, so probe the row before deciding which it was.
+                    (result.failure as? PollFailure.Refused)?.status == 404 -> {
+                        val read = api.session(sid)
+                        when {
+                            read.failure?.isSessionGone == true -> onSessionGone()
+                            read.failure?.isReleased == true -> onReleased()
+                            read.body != null -> dialogs.answered(dialog.id)
+                            else -> control = read.failure ?: result.failure
+                        }
+                    }
+                    // No live process: no parked dialogs either.
+                    (result.failure as? PollFailure.Refused)?.status == 409 -> dialogs.refresh(emptyList())
+                    result.body != null -> dialogs.answered(dialog.id)
+                    else -> control = result.failure
+                }
+            } finally {
+                answering = answering - dialog.id
+            }
+        }
+    }
+
     var namingInFlight by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
 
     // A settled minted row has no entry id yet: one branch read names it, and the
@@ -200,7 +236,7 @@ fun SessionScreen(
     // Fork rewinds this session in place: drop the old branch, re-attach, and prefill the
     // forked message for editing. The re-attach's own refusal handling leaves on 401/404.
     fun fork(entryId: String, text: String) {
-        if (forking || stopping || sending || namingInFlight.isNotEmpty()) return
+        if (forking || stopping || sending || namingInFlight.isNotEmpty() || answering.isNotEmpty()) return
         dismiss()
         forking = true
         scope.launch {
@@ -215,6 +251,9 @@ fun SessionScreen(
                         branch++
                         fold.running = false
                         panels.reset()
+                        dialogs.reset()
+                        answering = emptySet()
+                        handoff.value = null
                         fold.snapshot(emptyList(), keepLive = false)
                         prefill = text
                         reopened++
@@ -251,6 +290,7 @@ fun SessionScreen(
         titleStyle = MaterialTheme.typography.titleMedium,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
+            handoff.value?.let { HandoffBadge(it) }
             if (running) {
                 TextButton(onClick = ::abort, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_abort)) }
             }
@@ -280,6 +320,7 @@ fun SessionScreen(
         notice?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.clickable { dismiss() })
         }
+        DialogCard(dialogs, answering, forking || stopping, ::answer)
         Composer(
             api = api,
             sid = sid,

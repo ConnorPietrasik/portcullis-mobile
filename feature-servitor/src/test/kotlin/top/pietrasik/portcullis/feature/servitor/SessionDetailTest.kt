@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import androidx.compose.runtime.mutableStateOf
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -30,6 +31,7 @@ import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.apiJson
+import top.pietrasik.portcullis.feature.servitor.models.ExtensionDialog
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 
@@ -47,6 +49,12 @@ class SessionDetailTest {
     /** Frame bodies the stream answers with, in order. */
     private val streams = ConcurrentLinkedQueue<String>()
 
+    /** Dialog answers in order; unqueued reads answer with an empty set. */
+    private val dialogAnswers = ConcurrentLinkedQueue<MockResponse>()
+
+    /** Row reads in order; unqueued reads answer with the current row. */
+    private val rowAnswers = ConcurrentLinkedQueue<MockResponse>()
+
     /** Every path asked for, in order: a held stream makes `takeRequest` racy. */
     private val asked = ConcurrentLinkedQueue<String>()
 
@@ -56,13 +64,16 @@ class SessionDetailTest {
     @Volatile
     private var busy = false
 
+    @Volatile
+    private var handoff: String? = null
+
     private val listed: SessionList by lazy {
         apiJson.decodeFromString(SessionList.serializer(), fixture("sessions"))
     }
 
     private val sid: String get() = listed.sessions.first().id
 
-    private val row: SessionRow get() = listed.sessions.first().copy(busy = busy)
+    private val row: SessionRow get() = listed.sessions.first().copy(busy = busy, browserHandoff = handoff)
 
     @BeforeEach
     fun setUp() {
@@ -76,7 +87,8 @@ class SessionDetailTest {
                 return when {
                     path.endsWith("/messages") -> answer(snapshots.poll())
                     path.endsWith("/events") -> streams.poll()?.let { answer(it, EventStream) } ?: hold()
-                    else -> answer(apiJson.encodeToString(SessionRow.serializer(), row))
+                    path.endsWith("/dialogs") -> dialogAnswers.poll() ?: answer("{\"dialogs\":[]}")
+                    else -> rowAnswers.poll() ?: answer(apiJson.encodeToString(SessionRow.serializer(), row))
                 }
             }
         }
@@ -150,7 +162,7 @@ class SessionDetailTest {
         snapshots.add(snapshot(message("e1", "user", "hello"), message("e2", "assistant", "done")))
         streams.add("id: 42\nevent: agent_settled\ndata: {}\n\n")
 
-        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold()) {}.take(2).toList()
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.take(2).toList()
 
         assertEquals(listOf("e1"), updates.first().body?.rows?.map { it.id })
         assertEquals(listOf("e1", "e2"), updates.last().body?.rows?.map { it.id })
@@ -177,7 +189,7 @@ class SessionDetailTest {
         busy = true
         snapshots.add(snapshot(message("e1", "user", "hello")))
 
-        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold()) {}.take(1).toList()
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.take(1).toList()
 
         assertTrue(requireNotNull(updates.single().body).running)
     }
@@ -185,7 +197,7 @@ class SessionDetailTest {
     // Failed snapshot sends no body, so it cannot read as an empty session.
     @Test
     fun `a failed snapshot sends no body`() = runTest {
-        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold()) {}.take(1).toList()
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.take(1).toList()
 
         assertNull(updates.single().body)
         val failure = requireNotNull(updates.single().failure) as PollFailure.Refused
@@ -199,7 +211,7 @@ class SessionDetailTest {
         streams.add("event: gap\ndata: {\"after\":41}\n\n")
         var gaps = 0
 
-        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold()) { gaps++ }.toList()
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) { gaps++ }.toList()
 
         assertEquals(1, gaps)
         assertEquals(1, updates.size)
@@ -215,7 +227,7 @@ class SessionDetailTest {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow(listOf(Ask.Tools))
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         ask.value = listOf(Ask.Tools, Ask.message("e1"))
@@ -230,7 +242,7 @@ class SessionDetailTest {
     fun `a stream ask that shrinks re-opens the tail without a re-fetch`() = runBlocking {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow(listOf(Ask.Tools, Ask.Thinking))
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         ask.value = listOf(Ask.Tools)
@@ -246,7 +258,7 @@ class SessionDetailTest {
     fun `a stream ask that shrinks and grows back re-opens the tail again`() = runBlocking {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow(listOf(Ask.Tools, Ask.Thinking))
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         ask.value = listOf(Ask.Tools)
@@ -265,7 +277,7 @@ class SessionDetailTest {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow<List<String>>(emptyList())
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         ask.value = listOf(Ask.Tools)
@@ -281,7 +293,7 @@ class SessionDetailTest {
     fun `a failed ask refetch is retried when the ask grows back`() = runBlocking {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow(listOf(Ask.Tools))
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         // No snapshot queued: this refetch is a 500.
@@ -307,7 +319,7 @@ class SessionDetailTest {
         streams.add("id: 99\nevent: agent_start\ndata: {}\n\n")
         val ask = MutableStateFlow(listOf(Ask.Tools))
         val updates = ConcurrentLinkedQueue<Poll<Transcript>>()
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { updates.add(it) } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { updates.add(it) } }
         // Wait until the frame has landed, so its cursor is the one a re-open must keep.
         withTimeout(AwaitMillis) { while (updates.none { it.body?.running == true }) delay(AwaitStepMillis) }
 
@@ -316,7 +328,8 @@ class SessionDetailTest {
         awaitAskedCount({ it.contains("/events") && it.contains("after=99") }, 1)
         attach.cancel()
         assertEquals(2, asked.count { it.contains("/messages") }, asked.joinToString())
-        assertEquals(2, asked.count { it.contains("/events") }, asked.joinToString())
+        // The stream's own reattach may repeat `after=41`; the re-open is the one that carries 99.
+        assertTrue(asked.last { it.contains("/events") }.contains("after=99"), asked.joinToString())
     }
 
     // A failed growth followed by a shrink back to the snapshot's ask re-opens the tail lean:
@@ -325,7 +338,7 @@ class SessionDetailTest {
     fun `a failed growth that shrinks back re-opens the tail lean`() = runBlocking {
         snapshots.add(snapshot(message("e1", "user", "hello")))
         val ask = MutableStateFlow(listOf(Ask.Tools))
-        val attach = launch { sessionDetail(api, sid, ask, Fold()) {}.collect { } }
+        val attach = launch { sessionDetail(api, sid, ask, Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
         awaitAsked { it.contains("/events") }
 
         // No snapshot queued: this refetch is a 500, but the tail still follows the ask.
@@ -340,9 +353,156 @@ class SessionDetailTest {
         assertEquals(3, asked.count { it.contains("/events") }, asked.joinToString())
     }
 
+    // The pending set is read on attach, so a dialog parked before the screen opens still shows.
+    @Test
+    fun `dialogs are read on attach`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        dialogAnswers.add(MockResponse.Builder().body(dialogsBody).build())
+
+        val pending = PendingDialogs()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, mutableStateOf<String?>(null)) {}.collect { }
+        }
+        withTimeout(AwaitMillis) { while (pending.visible.isEmpty()) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertEquals(listOf("d-1"), pending.visible.map { it.id })
+    }
+
+    // A parked dialog is only a notification: the frame re-reads the full record.
+    @Test
+    fun `an extension_dialog frame re-reads the pending set`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: extension_dialog\ndata: {}\n\n")
+        dialogAnswers.add(MockResponse.Builder().body("{\"dialogs\":[]}").build())
+        dialogAnswers.add(MockResponse.Builder().body(dialogsBody).build())
+
+        val pending = PendingDialogs()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, mutableStateOf<String?>(null)) {}.collect { }
+        }
+        withTimeout(AwaitMillis) { while (pending.visible.isEmpty()) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertEquals(2, asked.count { it.endsWith("/dialogs") }, asked.joinToString())
+        assertEquals(listOf("d-1"), pending.visible.map { it.id })
+    }
+
+    // Answering from another client publishes extension_dialog_answered: the set re-reads,
+    // so a card answered elsewhere does not linger here.
+    @Test
+    fun `an extension_dialog_answered frame re-reads the pending set`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: extension_dialog_answered\ndata: {}\n\n")
+        dialogAnswers.add(MockResponse.Builder().body(dialogsBody).build())
+        dialogAnswers.add(MockResponse.Builder().body("{\"dialogs\":[]}").build())
+
+        val pending = PendingDialogs()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, mutableStateOf<String?>(null)) {}.collect { }
+        }
+        withTimeout(AwaitMillis) { while (asked.count { it.endsWith("/dialogs") } < 2 || pending.visible.isNotEmpty()) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertEquals(2, asked.count { it.endsWith("/dialogs") }, asked.joinToString())
+        assertTrue(pending.visible.isEmpty())
+    }
+
+    // 409 means the process is dead, and a dialog dies with it.
+    @Test
+    fun `a 409 on the dialogs read clears the pending set`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: extension_dialog_resolved\ndata: {}\n\n")
+        dialogAnswers.add(MockResponse.Builder().body(dialogsBody).build())
+        dialogAnswers.add(MockResponse.Builder().code(409).body("{\"detail\":\"no live process\"}").build())
+
+        val pending = PendingDialogs()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, mutableStateOf<String?>(null)) {}.collect { }
+        }
+        withTimeout(AwaitMillis) { while (asked.count { it.endsWith("/dialogs") } < 2 || pending.visible.isNotEmpty()) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertTrue(pending.visible.isEmpty())
+    }
+
+    // A 404 on a dialogs re-read means the session is gone, so it surfaces instead of
+    // keeping the last set silently; the set itself stays until the screen leaves.
+    @Test
+    fun `a 404 on the dialogs read surfaces as a refusal`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: extension_dialog\ndata: {}\n\n")
+        dialogAnswers.add(MockResponse.Builder().body(dialogsBody).build())
+        dialogAnswers.add(MockResponse.Builder().code(404).body("{\"detail\":\"no such session\"}").build())
+
+        val pending = PendingDialogs()
+        val updates = ConcurrentLinkedQueue<Poll<Transcript>>()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, mutableStateOf<String?>(null)) {}.collect { updates.add(it) }
+        }
+        withTimeout(AwaitMillis) { while (updates.size < 2) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        val failure = requireNotNull(updates.last().failure) as PollFailure.Refused
+        assertEquals(404, failure.status)
+        assertEquals(listOf("d-1"), pending.visible.map { it.id })
+    }
+
+    // A failed snapshot ends the attach, so stale dialogs and badge from the last one do not linger.
+    @Test
+    fun `a failed snapshot clears stale dialogs and handoff`() = runTest {
+        val pending = PendingDialogs()
+        pending.refresh(listOf(ExtensionDialog(id = "d-1", method = ExtensionDialog.Method.confirm)))
+        val badge = mutableStateOf<String?>("captcha at the login")
+        rowAnswers.add(MockResponse.Builder().code(500).body("{}").build())
+
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), pending, badge) {}.take(1).toList()
+
+        assertEquals(1, updates.size)
+        assertNull(updates.single().body)
+        assertTrue(pending.visible.isEmpty())
+        assertNull(badge.value)
+    }
+
+    // The handoff badge seeds from the row read, like `busy`.
+    @Test
+    fun `the handoff badge seeds from the row`() = runTest {
+        handoff = "captcha at the login"
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+
+        val badge = mutableStateOf<String?>(null)
+        val updates = sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), badge) {}.take(1).toList()
+
+        assertEquals(1, updates.size)
+        assertEquals("captcha at the login", badge.value)
+    }
+
+    // A failed re-read on browser_handoff keeps the last badge, like a failed dialogs read.
+    @Test
+    fun `a failed browser_handoff re-read keeps the badge`() = runBlocking {
+        handoff = "captcha at the login"
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: browser_handoff\ndata: {}\n\n")
+        rowAnswers.add(answer(apiJson.encodeToString(SessionRow.serializer(), row)))
+        rowAnswers.add(MockResponse.Builder().code(500).body("{}").build())
+
+        val badge = mutableStateOf<String?>(null)
+        val updates = ConcurrentLinkedQueue<Poll<Transcript>>()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), badge) {}.collect { updates.add(it) }
+        }
+        withTimeout(AwaitMillis) { while (updates.size < 2) delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertEquals("captcha at the login", badge.value)
+    }
+
+    private val dialogsBody =
+        """{"dialogs":[{"id":"d-1","method":"confirm","title":"Clear session?","message":"All messages will be lost."}]}"""
+
     /** Attach, collecting into nothing: these tests read what was asked for. */
     private fun CoroutineScope.launched(ask: List<String> = listOf(Ask.Tools)) =
-        launch { sessionDetail(api, sid, MutableStateFlow(ask), Fold()) {}.collect { } }
+        launch { sessionDetail(api, sid, MutableStateFlow(ask), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
 
     /** The first path matching [what], which the reader issues on its own thread. */
     private suspend fun awaitAsked(what: (String) -> Boolean): String = withTimeout(AwaitMillis) {

@@ -16,6 +16,8 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
+import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
+import top.pietrasik.portcullis.feature.servitor.models.Dialogs
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
 import top.pietrasik.portcullis.feature.servitor.models.ForkBody
 import top.pietrasik.portcullis.feature.servitor.models.Forked
@@ -107,6 +109,15 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
 
     suspend fun abort(sid: String): Poll<Ok> = write(route(sid, Abort), null, Ok.serializer(), stopping)
 
+    /** Pending extension dialogs. 409 means the process is dead, so the set is empty. */
+    suspend fun dialogs(sid: String): Poll<Dialogs> = once {
+        api.send(get(route(sid, DialogsRoute)).build(), Dialogs.serializer())
+    }
+
+    /** Unblocks the child parked on [dialogId]; 404 means the dialog is already resolved or the session is gone. */
+    suspend fun answerDialog(sid: String, dialogId: String, body: DialogAnswerBody): Poll<Ok> =
+        write(route(sid, DialogsRoute, dialogId, Answer), apiJson.encodeToString(DialogAnswerBody.serializer(), body), Ok.serializer())
+
     suspend fun release(sid: String, reason: String): Poll<Released> =
         write(route(sid, Release), apiJson.encodeToString(ReleaseBody.serializer(), ReleaseBody(reason)), Released.serializer(), stopping)
 
@@ -171,4 +182,6 @@ private const val FollowUp = "follow-up"
 private const val Fork = "fork"
 private const val Abort = "abort"
 private const val Release = "release"
+private const val DialogsRoute = "dialogs"
+private const val Answer = "answer"
 private val JSON = "application/json".toMediaType()
