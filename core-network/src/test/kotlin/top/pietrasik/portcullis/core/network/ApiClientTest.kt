@@ -35,7 +35,6 @@ private data class GenCard(val id: String, val title: String)
 
 class ApiClientTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

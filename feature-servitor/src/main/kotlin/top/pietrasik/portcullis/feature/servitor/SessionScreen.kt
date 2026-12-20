@@ -117,6 +117,7 @@ fun SessionScreen(
     }
 
     fun release() {
+        // No abort first: the server kills a live run itself.
         if (stopping) return
         confirming = false
         dismiss()
@@ -362,6 +363,8 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
     when (part.kind) {
         // Only assistant prose is markdown.
         PartKind.Prose -> if (row.role == Msg.Role.assistant) {
+            // Plain Markdown, not rememberStreamingMarkdownState: append-only, no reset, and a
+            // snapshot can replace a row mid-write.
             Markdown(part.body, components = components, modifier = Modifier.fillMaxWidth())
         } else if (part.body.isEmpty() && part.bodyChars != null) {
             Text(

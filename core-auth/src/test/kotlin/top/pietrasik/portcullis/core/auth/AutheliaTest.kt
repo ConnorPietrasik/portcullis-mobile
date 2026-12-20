@@ -14,7 +14,6 @@ import okhttp3.OkHttpClient
 // what Authelia returns for a wrong password and a wrong TOTP.
 class AutheliaTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

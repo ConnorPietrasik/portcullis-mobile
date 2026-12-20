@@ -30,7 +30,6 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionList
 /** The feed against a server that answers both routes it reads. */
 class SessionFeedTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

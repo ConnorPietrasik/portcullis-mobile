@@ -316,6 +316,8 @@ internal class Fold {
         }
 
         Settled -> {
+            // Only `agent_settled` clears running: `agent_end` closes the low-level run, and a
+            // tool-using run goes on after it.
             running = false
             true
         }

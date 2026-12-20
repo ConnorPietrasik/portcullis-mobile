@@ -22,7 +22,6 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 /** The servitor's endpoints against the payload shape it actually answers with. */
 class ServitorApiTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

@@ -340,7 +340,6 @@ private class Save {
 
     private val _busy = mutableStateOf(false)
 
-    /** True while the PATCH is in flight. */
     val busy: Boolean get() = _busy.value
 
     private val _failure = mutableStateOf<PollFailure?>(null)

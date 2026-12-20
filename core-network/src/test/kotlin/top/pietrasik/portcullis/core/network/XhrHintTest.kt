@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test
 
 class XhrHintTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

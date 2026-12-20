@@ -37,7 +37,6 @@ internal class Download(context: Context) {
 
     private val _busy = mutableStateOf(false)
 
-    /** True while the bytes are still coming. */
     val busy: Boolean get() = _busy.value
 
     /** One run's outcome, kept apart from the others' so a late finisher cannot answer for a run that started after it. */

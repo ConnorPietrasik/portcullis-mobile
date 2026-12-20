@@ -58,7 +58,8 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
      * Every connect after it drops the head and rides `Last-Event-ID`, since asking for the head
      * again skips whatever the outage carried in silence. One that carried no frame has no position
      * to ride, so it asks from the top of the ring — the ring's bytes, or a `gap` if the ring has
-     * moved on.
+     * moved on. No `?kinds=` filter: filtering saves event bytes but costs a refetch per kind
+     * forgotten.
      */
     fun events(silentTimeoutMillis: Long): Flow<StreamUpdate> {
         val events = requireNotNull(base.resolve("api/v1/events")) { "servitor base must be absolute: $base" }

@@ -628,7 +628,6 @@ private class Send {
 
     private val _busy = mutableStateOf(false)
 
-    /** True while the POST is in flight. */
     val busy: Boolean get() = _busy.value
 
     private val _failure = mutableStateOf<PollFailure?>(null)

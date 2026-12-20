@@ -139,7 +139,6 @@ internal class Attachments {
 
     val items: List<Attachment> get() = held
 
-    /** True while a pick is being read and shrunk. */
     var busy by mutableStateOf(false)
         private set
 
@@ -147,7 +146,6 @@ internal class Attachments {
     var missed by mutableStateOf(0)
         private set
 
-    /** True when the last pick batch was refused for not fitting. */
     var refused by mutableStateOf(false)
         private set
 
@@ -215,7 +213,6 @@ internal class Clips {
 
     val items: List<AttachedClip> get() = held
 
-    /** True while a pick is being read and scaled. */
     var busy by mutableStateOf(false)
         private set
 
@@ -223,7 +220,6 @@ internal class Clips {
     var missed by mutableStateOf(0)
         private set
 
-    /** True when the last pick batch was refused for not fitting. */
     var refused by mutableStateOf(false)
         private set
 

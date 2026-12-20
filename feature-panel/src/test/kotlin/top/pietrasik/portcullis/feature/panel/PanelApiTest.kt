@@ -41,7 +41,6 @@ private const val Chunk = 8192
 /** The panel's endpoints against the payloads it actually answers with. */
 class PanelApiTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 

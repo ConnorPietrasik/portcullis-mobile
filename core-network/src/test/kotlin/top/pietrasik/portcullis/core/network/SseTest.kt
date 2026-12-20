@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit
 
 class SseTest {
 
-    // The extension starts whatever this holds; it never constructs one.
     @StartStop
     private val server = MockWebServer()
 
