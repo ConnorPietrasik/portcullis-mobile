@@ -38,6 +38,11 @@ dependencies {
     // The generated models are @Serializable and carry JsonElement in their
     // public API, so consumers need the library on their compile classpath.
     api(libs.kotlinx.serialization.json)
+    // Bodies' public constructor takes a DataStore, so consumers compile against it too.
+    api(libs.androidx.datastore.preferences)
+    implementation(libs.markdown.m3)
+    // The table reads the renderer's parse directly, so name the parser rather than rely on transitivity.
+    implementation(libs.intellij.markdown)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)

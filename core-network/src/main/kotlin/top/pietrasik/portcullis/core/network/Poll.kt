@@ -103,7 +103,7 @@ private fun <T> Poll<T>.after(attempt: Attempt<T>): Poll<T> = when (attempt) {
         is ApiResponse.Success -> Poll(response.body)
         // Neither carries a body, so the last one stands and whatever went wrong before is over.
         ApiResponse.NoContent, ApiResponse.NotModified -> copy(failure = null)
-        is ApiResponse.Refused -> copy(failure = PollFailure.Refused(response.status, response.detail?.text))
+        is ApiResponse.Refused -> copy(failure = PollFailure.Refused(response.status, response.reason?.text))
     }
 }
 

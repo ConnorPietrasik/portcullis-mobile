@@ -5,6 +5,8 @@
     <string name="allow">Allow</string>
     <string name="local_network_rationale">Android 17 blocks an app from opening connections on the local network until it is allowed. Without it the app cannot tell whether it is home, and every request goes the long way round over your metered connection.</string>
 
+    <string name="loading">Loading…</string>
+
     <string name="sign_in">Sign in</string>
     <string name="signing_in">Signing in…</string>
     <string name="username">Username</string>

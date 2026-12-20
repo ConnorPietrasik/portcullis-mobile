@@ -31,6 +31,11 @@ coil = "3.7.0"
 # keeps our 5.5.1, as it does for Coil: every okhttp member OkHttpDataSource touches still exists
 # in 5.x.
 media3 = "1.11.1"
+# Renders a session's assistant text. 0.47.0 is an rc; this is the newest stable release.
+markdown = "0.46.0"
+# The markdown the renderer parses with, which this module reads directly to weigh a table's columns.
+# Named rather than relied on transitively: a renderer that moved off it would break the table silently.
+intellijMarkdown = "0.7.17"
 kotlinxSerialization = "1.13.0"
 coroutines = "1.11.0"
 junit = "6.1.3"
@@ -74,6 +79,10 @@ media3-transformer = { module = "androidx.media3:media3-transformer", version.re
 media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref = "media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
+# Native Compose, and it brings no OkHttp or okio, so the one client stays the only one.
+markdown-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown" }
+# Held at the version the renderer above resolves to, so the two cannot drift apart.
+intellij-markdown = { module = "org.jetbrains:markdown", version.ref = "intellijMarkdown" }
 # The generated models are @Serializable, so :core-network exposes this rather than hiding it.
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 # -android rather than -core so a consumer never hits a missing Main dispatcher.

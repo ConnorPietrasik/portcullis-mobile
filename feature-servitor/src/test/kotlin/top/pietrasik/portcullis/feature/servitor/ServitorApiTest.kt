@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.feature.servitor.models.Disposition
+import top.pietrasik.portcullis.feature.servitor.models.Released
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 
 /** The servitor's endpoints against the payload shape it actually answers with. */
@@ -120,6 +122,104 @@ class ServitorApiTest {
 
         assertEquals("/api/v1/events?head=1", server.takeRequest().target)
         assertEquals("/api/v1/events", server.takeRequest().target)
+    }
+
+    // `?after=` rides every connect until a frame names a position for the header.
+    @Test
+    fun `a reattached tail keeps the position and resumes by header once a frame names one`() = runTest {
+        server.enqueue(MockResponse.Builder().code(503).build())
+        server.enqueue(
+            MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 77\nevent: agent_settled\ndata: {}\n\n").build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 78\nevent: agent_settled\ndata: {}\n\n").build(),
+        )
+
+        api.tail("s1", 41, emptyList()).take(3).toList()
+
+        val first = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/events?after=41", first.target)
+        assertNull(first.headers["Last-Event-ID"])
+        val second = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/events?after=41", second.target)
+        assertNull(second.headers["Last-Event-ID"])
+        val third = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/events?after=41", third.target)
+        assertEquals("77", third.headers["Last-Event-ID"])
+    }
+
+    // No position means a connect from the ring's top.
+    @Test
+    fun `a tail with no cursor asks for nothing`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 1\nevent: agent_settled\ndata: {}\n\n").build(),
+        )
+
+        api.tail("s1", null, listOf("tools", "thinking")).take(1).toList()
+
+        assertEquals("/api/v1/sessions/s1/events?want=tools&want=thinking", server.takeRequest().target)
+    }
+
+    // A write is the text and the disposition: three routes, one queue in pi told apart by behaviour.
+    @Test
+    fun `a write posts the text and reads the disposition back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"disposition":"started"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"disposition":"queued"}""").build())
+
+        assertEquals("started", requireNotNull(api.prompt("s1", "tidy it").body).disposition)
+        assertEquals("queued", requireNotNull(api.followUp("s1", "then test it").body).disposition)
+
+        val prompt = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/prompt", prompt.target)
+        assertEquals("""{"text":"tidy it"}""", requireNotNull(prompt.body).utf8())
+        assertEquals("/api/v1/sessions/s1/follow-up", server.takeRequest().target)
+    }
+
+    // Nothing in flight takes a prompt, so the screen picks the route; the server does not refuse the
+    // wrong one.
+    @Test
+    fun `a steer goes to its own route`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"disposition":"handled"}""").build())
+
+        assertEquals("handled", requireNotNull(api.steer("s1", "left a little").body).disposition)
+        assertEquals("/api/v1/sessions/s1/steer", server.takeRequest().target)
+    }
+
+    @Test
+    fun `an abort carries no body`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"released":true,"quarantined":false,"errors":[],"config_pruned":[]}""").build())
+
+        assertTrue(requireNotNull(api.abort("s1").body).ok)
+        val abort = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/abort", abort.target)
+        assertEquals("", requireNotNull(abort.body).utf8())
+
+        assertTrue(requireNotNull(api.release("s1", "closed from the phone").body).released)
+        val release = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/release", release.target)
+        assertEquals("""{"reason":"closed from the phone"}""", requireNotNull(release.body).utf8())
+    }
+
+    // Only the two values that started nothing are quiet.
+    @Test
+    fun `only a value that started nothing is quiet`() {
+        assertTrue(Disposition("started").started)
+        assertTrue(Disposition("queued").started)
+        assertFalse(Disposition("handled").started)
+        assertTrue(Disposition("idle_no_transcript").nothing)
+        assertFalse(Disposition("handled").nothing)
+        // A value this app has never seen is treated as a run that is coming, which the frames correct.
+        assertTrue(Disposition("something new").started)
+    }
+
+    // Already-free release is the server's no-op, and still done.
+    @Test
+    fun `a release that is done is released, or already free`() {
+        assertTrue(Released(true, false, emptyList(), emptyList()).done)
+        assertTrue(Released(false, false, emptyList(), emptyList()).done)
+        assertFalse(Released(false, true, listOf("sweep not verified clean"), emptyList()).done)
+        assertFalse(Released(false, false, listOf("not released"), emptyList()).done)
     }
 
     private companion object {

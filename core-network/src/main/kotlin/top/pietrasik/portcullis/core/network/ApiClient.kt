@@ -47,6 +47,10 @@ sealed interface ApiResponse<out T> {
 val ApiResponse.Refused.detail: JsonElement?
     get() = (body as? JsonObject)?.get("detail")
 
+/** Refusal reason: `detail` from a typed refusal, else `error`. `detail` wins whatever it holds. */
+val ApiResponse.Refused.reason: JsonElement?
+    get() = detail ?: (body as? JsonObject)?.get("error")
+
 /**
  * Sends one request through [client] — which is where the DNS override and the session cookie jar
  * live — and maps the outcome.

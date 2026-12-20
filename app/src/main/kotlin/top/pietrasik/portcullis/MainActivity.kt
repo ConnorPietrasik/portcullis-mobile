@@ -36,7 +36,9 @@ import top.pietrasik.portcullis.core.auth.SessionCookieJar
 import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.StoredSession
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.network.NetworkMetering
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.LoadingState
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.feature.images.ShrinkScreen
@@ -46,8 +48,10 @@ import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
+import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
+import top.pietrasik.portcullis.feature.servitor.SessionScreen
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -72,6 +76,9 @@ class MainActivity : ComponentActivity() {
     lateinit var servitor: ServitorApi
 
     @Inject
+    lateinit var metering: NetworkMetering
+
+    @Inject
     lateinit var images: ImageLoader
 
     @Inject
@@ -82,6 +89,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var pageLimit: PageLimit
+
+    @Inject
+    lateinit var bodies: Bodies
 
     @Inject
     lateinit var signOut: SignOut
@@ -129,7 +139,10 @@ class MainActivity : ComponentActivity() {
                 // offers the portal, and an open one gets the app.
                 when (session) {
                     is StoredSession.Ready ->
-                        SignedIn(lan, panel, servitor, images, sources, folds, pageLimit, signOut, onSessionRead)
+                        SignedIn(
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, signOut, onSessionRead,
+                        )
+
                     StoredSession.Locked -> LockedScreen(onUnlock)
                     StoredSession.Absent, StoredSession.Unusable ->
                         LoginScreen(authelia, cookies, onSessionRead, onUnlock)
@@ -177,10 +190,12 @@ private fun SignedIn(
     lan: LanOverride,
     panel: PanelApi,
     servitor: ServitorApi,
+    metering: NetworkMetering,
     images: ImageLoader,
     sources: MediaSource.Factory,
     folds: Folds,
     pageLimit: PageLimit,
+    bodies: Bodies,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -247,7 +262,37 @@ private fun SignedIn(
                     GenSettingsScreen(api = panel, listed = pageLimit, onSessionGone = onSessionGone)
                 }
             }
-            entry<Servitor> { ServitorScreen(api = servitor, onSessionGone = onSessionGone) }
+            entry<Servitor> {
+                ServitorScreen(
+                    api = servitor,
+                    onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
+                    onSessionGone = onSessionGone,
+                )
+            }
+            entry<ServitorSession> {
+                // Pop once, and only if this entry is still on top: several paths report a release,
+                // and a delayed one must not pop the list behind it.
+                var released by rememberSaveable { mutableStateOf(false) }
+                val onReleased = {
+                    if (!released && backStack.lastOrNull() is ServitorSession) {
+                        released = true
+                        backStack.removeAt(backStack.lastIndex)
+                    }
+                }
+                if (bodies.ready.value) {
+                    SessionScreen(
+                        api = servitor,
+                        sid = it.sid,
+                        name = it.name,
+                        bodies = bodies,
+                        metering = metering,
+                        onReleased = onReleased,
+                        onSessionGone = onSessionGone,
+                    )
+                } else {
+                    ScaffoldScreen(title = it.name) { LoadingState(stringResource(R.string.loading)) }
+                }
+            }
             entry<Shrink> { ShrinkScreen() }
         },
     )

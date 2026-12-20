@@ -46,7 +46,7 @@ fun sessionFeed(api: ServitorApi, onGap: () -> Unit): Flow<Poll<SessionList>> = 
     // reads and throws into the collector's scope on its next send.
     val listed = CompletableDeferred<Unit>()
     val reading = launch(start = CoroutineStart.UNDISPATCHED) {
-        api.events(SILENT_MILLIS).collect { update ->
+        api.events(SilenceMillis).collect { update ->
             when (update) {
                 is StreamUpdate.Frame -> when (update.frame.event) {
                     Gap -> signals.trySend(Signal.Gapped)
@@ -98,14 +98,8 @@ private sealed interface Signal {
     data object Gapped : Signal
 }
 
-/** Servitor's heartbeat is 15s unless an operator moved it, so silence is four of those. */
-private const val SILENT_MILLIS = 60_000L
-
 /**
  * Long enough to swallow the burst one update produces, short enough that the list is never a window
  * behind, which is also the cap on how fast a busy session can drive a fetch.
  */
 private const val RefetchWindowMillis = 1_000L
-
-/** The stream's own resync frame, which is not a kind. */
-private const val Gap = "gap"

@@ -26,24 +26,30 @@ import top.pietrasik.portcullis.core.auth.SessionUnlock
 import top.pietrasik.portcullis.core.auth.UnlockAvailability
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.LanOverride
+import top.pietrasik.portcullis.core.network.NetworkMetering
 import top.pietrasik.portcullis.core.network.XhrHint
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
+import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The Application, and the only thing that starts the LAN probe. */
+/** The Application, and the only thing that starts the callbacks running for the life of the process. */
 @HiltAndroidApp
 class PortcullisApp : Application() {
 
     @Inject
     lateinit var lan: LanOverride
 
+    @Inject
+    lateinit var metering: NetworkMetering
+
     override fun onCreate() {
         super.onCreate()
         lan.start()
+        metering.start() // At process start, before any screen reads the conservative default.
     }
 }
 
@@ -83,8 +89,17 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun bodies(@ApplicationContext context: Context): Bodies = Bodies(context)
+
+    @Provides
+    @Singleton
     fun lan(@ApplicationContext context: Context): LanOverride =
         LanOverride(context, DOMAIN, BuildConfig.LAN_SERVER_IP)
+
+    @Provides
+    @Singleton
+    fun networkMetering(@ApplicationContext context: Context): NetworkMetering =
+        NetworkMetering(context)
 
     /**
      * One client for every service: the DNS override, the cookie jar and the XHR hint all live on

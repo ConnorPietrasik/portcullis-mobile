@@ -39,25 +39,33 @@ sealed interface StoredSession {
  * [requireUnlock] binds the key to a biometric or device-credential check, so the stored session
  * cannot be read without one. Without it, anything running as the app can read the cookie — which
  * is the tradeoff to make deliberately, not by default.
+ *
+ * [name] namespaces a vault for tests: [clear] deletes keys, which do not come back.
  */
 class KeystoreSessionStore(
     context: Context,
     private val requireUnlock: Boolean = true,
     private val unlockValiditySeconds: Int = UNLOCK_VALIDITY_SECONDS,
+    name: String = "",
 ) : SessionStore {
 
-    private val blob: File = File(context.noBackupFilesDir, BLOB)
+    private val suffix: String = if (name.isEmpty()) "" else "-$name"
+
+    /** Blob path, public so tests can assert it is not plaintext. */
+    val blobFile: File = File(context.noBackupFilesDir, BLOB + suffix)
 
     // A key's authorizations cannot be changed once it exists, so the two modes cannot share an
     // alias: whichever ran first would decide for the other.
-    private val alias: String = if (requireUnlock) ALIAS_UNLOCKED else ALIAS_PLAIN
+    private val alias: String = (if (requireUnlock) ALIAS_UNLOCKED else ALIAS_PLAIN) + suffix
+    private val aliases: List<String> = ALIASES.map { it + suffix }
+
     override fun save(cookie: Cookie) {
         val sealed = try {
             cipher().seal(CookieCodec.encode(cookie).toByteArray())
         } catch (_: UserNotAuthenticatedException) {
             throw SessionLockedException()
         }
-        blob.writeBytes(sealed)
+        blobFile.writeBytes(sealed)
     }
 
     override fun load(): Cookie? = (read() as? StoredSession.Ready)?.cookie
@@ -67,16 +75,16 @@ class KeystoreSessionStore(
      * outlive the setting that asked for it.
      */
     override fun clear() {
-        blob.delete()
+        blobFile.delete()
         val keystore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        ALIASES.filter(keystore::containsAlias).forEach(keystore::deleteEntry)
+        aliases.filter(keystore::containsAlias).forEach(keystore::deleteEntry)
     }
 
     fun read(): StoredSession {
-        if (!blob.exists()) return StoredSession.Absent
+        if (!blobFile.exists()) return StoredSession.Absent
 
         val plain = try {
-            cipher().open(blob.readBytes())
+            cipher().open(blobFile.readBytes())
         } catch (_: UserNotAuthenticatedException) {
             return StoredSession.Locked
         } catch (_: GeneralSecurityException) {

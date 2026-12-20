@@ -10,10 +10,13 @@ import org.junit.runner.RunWith
 import top.pietrasik.portcullis.core.auth.KeystoreSessionStore
 import top.pietrasik.portcullis.core.auth.SessionLockedException
 import top.pietrasik.portcullis.core.auth.StoredSession
-import java.io.File
 
 // The vault is the part of :core-auth that cannot be tested off-device: AndroidKeyStore only
 // exists on a phone, and a user-auth key only decrypts after an authentication event.
+//
+// It runs against a vault of its own, named below. It has to: every case here destroys what it
+// writes, and `clear` deletes the key with it — a Keystore key does not come back, so a test
+// sharing the app's vault would sign the phone out and leave no way to sign back in.
 @RunWith(AndroidJUnit4::class)
 class SessionVaultDeviceTest {
 
@@ -24,7 +27,7 @@ class SessionVaultDeviceTest {
         .domain("pietrasik.top").path("/").secure().httpOnly().expiresAt(expiresAt).build()
 
     private fun store(requireUnlock: Boolean = false) =
-        KeystoreSessionStore(context, requireUnlock = requireUnlock).also { it.clear() }
+        KeystoreSessionStore(context, requireUnlock = requireUnlock, name = VAULT).also { it.clear() }
 
     @Test
     fun anEmptyVaultIsAbsent() {
@@ -45,7 +48,7 @@ class SessionVaultDeviceTest {
         val vault = store()
         vault.save(cookie())
 
-        val file = File(context.noBackupFilesDir, "session.blob")
+        val file = vault.blobFile
         assertTrue(file.exists())
         assertTrue(!file.readBytes().toString(Charsets.ISO_8859_1).contains("test-value"))
         vault.clear()
@@ -54,7 +57,7 @@ class SessionVaultDeviceTest {
     @Test
     fun aCorruptBlobIsUnusableRatherACrash() {
         val vault = store()
-        File(context.noBackupFilesDir, "session.blob").writeBytes(ByteArray(64) { it.toByte() })
+        vault.blobFile.writeBytes(ByteArray(64) { it.toByte() })
 
         assertEquals(StoredSession.Unusable, vault.read())
         vault.clear()
@@ -86,5 +89,10 @@ class SessionVaultDeviceTest {
             assertEquals(cookie(), state.cookie)
         }
         vault.clear()
+    }
+
+    private companion object {
+        /** A vault of the test's own, so none of the above reaches the one the phone is signed in with. */
+        const val VAULT = "androidTest"
     }
 }

@@ -89,7 +89,7 @@ private suspend fun ApiClient.attempt(
         ?.let { request.newBuilder().header(LastEventId, it).build() }
         ?: request
     when (val outcome = stream(resumed) { body -> body.frames(onLine, onFrame) }) {
-        is ApiResponse.Refused -> PollFailure.Refused(outcome.status, outcome.detail.text)
+        is ApiResponse.Refused -> PollFailure.Refused(outcome.status, outcome.reason.text)
         else -> null
     }
 } catch (cancelled: CancellationException) {

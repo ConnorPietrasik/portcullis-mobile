@@ -41,6 +41,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 ## Dev
 - Use dev/env.sh to get JDK
 - Build for the phone with `dev/device.sh run`. A debug build stores the session ungated for convenience.
+- Typing into the phone: `adb shell input text` takes one argument and the device shell splits it on spaces, so a literal space ends the string. Join words with `%s`, which `input` turns back into a space; a literal `%s` in the text has no escape, so split there. Read the field back with `uiautomator dump` before pressing anything.
 
 ## Definition of Done
 Must pass:

@@ -114,6 +114,36 @@ class PollTest {
         assertEquals(PollFailure.Refused(422, null), poll.failure)
     }
 
+    // Unhandled errors name the reason under `error`.
+    @Test
+    fun `a refusal reads the reason from error when there is no detail`() {
+        val body = apiJson.parseToJsonElement("""{"error":"slot is draining"}""")
+
+        val poll = states<Nothing>({ ApiResponse.Refused(500, body) }).last()
+
+        assertEquals(PollFailure.Refused(500, "slot is draining"), poll.failure)
+    }
+
+    // A typed refusal wins: `detail` is the shape the routes document, so it outranks a stray `error`.
+    @Test
+    fun `detail outranks error`() {
+        val body = apiJson.parseToJsonElement("""{"detail":"no","error":"elsewhere"}""")
+
+        val poll = states<Nothing>({ ApiResponse.Refused(403, body) }).last()
+
+        assertEquals(PollFailure.Refused(403, "no"), poll.failure)
+    }
+
+    // Only a string reads as a reason.
+    @Test
+    fun `a reason that is not a string reads as none`() {
+        val body = apiJson.parseToJsonElement("""{"detail":[{"loc":["body"],"msg":"field required"}]}""")
+
+        val poll = states<Nothing>({ ApiResponse.Refused(422, body) }).last()
+
+        assertEquals(PollFailure.Refused(422, null), poll.failure)
+    }
+
     // A 304 and a 401 both answer with no body, but only one of them means the reading stands.
     @Test
     fun `not modified leaves the body standing and clears a failure`() {

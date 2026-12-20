@@ -28,7 +28,7 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 
 /** One card per session the server still holds. */
 @Composable
-fun ServitorScreen(api: ServitorApi, onSessionGone: () -> Unit) {
+fun ServitorScreen(api: ServitorApi, onOpen: (SessionRow) -> Unit, onSessionGone: () -> Unit) {
     // Nothing here polls: the stream says when the list moved, and these two counters restart the
     // feed when a `gap` ends it or a fetch never answered.
     var reopened by remember(api) { mutableIntStateOf(0) }
@@ -43,28 +43,24 @@ fun ServitorScreen(api: ServitorApi, onSessionGone: () -> Unit) {
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        val failure = poll.failure
-        val refused = (failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
-        val refusal = if (refused != null) refused else failure?.let { stringResource(it.messageRes) }
-        ReadingState(poll.body, refusal, stringResource(R.string.servitor_reading)) { listed ->
+        ReadingState(poll.body, poll.failure?.wording(R.string.servitor_unreadable), stringResource(R.string.servitor_reading)) { listed ->
             if (listed.sessions.isEmpty()) EmptyState(stringResource(R.string.servitor_empty))
-            else listed.sessions.forEach { SessionCard(it) }
+            else listed.sessions.forEach { SessionCard(it, onOpen) }
         }
-        if (failure != null) TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
+        if (poll.failure != null) TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
     }
 }
 
-/** Which wording a failure gets, or an answer that carried no list. The resource id, because the screen owns the words. */
-internal val PollFailure?.messageRes: Int
-    get() = when {
-        isSessionGone -> UiR.string.session_gone
-        this is PollFailure.Refused -> R.string.servitor_refused
-        else -> R.string.servitor_unreadable
-    }
+/** Wording resource for a failure; [unreadable] is the caller's line for non-refusals. */
+internal fun PollFailure?.messageRes(unreadable: Int): Int = when {
+    isSessionGone -> UiR.string.session_gone
+    this is PollFailure.Refused -> R.string.servitor_refused
+    else -> unreadable
+}
 
 @Composable
-private fun SessionCard(row: SessionRow) {
-    Slab(Modifier.fillMaxWidth()) {
+private fun SessionCard(row: SessionRow, onOpen: (SessionRow) -> Unit) {
+    Slab(Modifier.fillMaxWidth(), onClick = { onOpen(row) }) {
         Text(row.displayName, style = MaterialTheme.typography.titleMedium)
         Text(
             buildString {

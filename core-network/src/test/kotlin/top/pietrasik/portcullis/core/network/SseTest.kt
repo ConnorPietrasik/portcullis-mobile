@@ -147,6 +147,21 @@ data: two
         }
     }
 
+    // Stream refusal reads `error` too.
+    @Test
+    fun `a stream refusal reads the reason from error when there is no detail`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(500).body("""{"error":"slot is draining"}""").build(),
+        )
+
+        val updates = api.sse(get(), SILENT_MILLIS).take(1).toList()
+
+        assertEquals(
+            listOf(StreamUpdate.Failed(PollFailure.Refused(500, "slot is draining"))),
+            updates,
+        )
+    }
+
     // A draining server answers 503 until the deploy lands, so this is a wait rather than a giving up.
     @Test
     fun `a refusal that may change is waited out`() = runTest {

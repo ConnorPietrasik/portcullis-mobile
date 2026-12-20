@@ -6,4 +6,37 @@
     <string name="servitor_refused">Servitor refused this request.</string>
     <string name="servitor_unreadable">Could not read the sessions.</string>
     <string name="servitor_retry">Try again</string>
+
+    <string name="servitor_session_reading">Reading the transcript…</string>
+    <string name="servitor_session_empty">Nothing said yet.</string>
+    <string name="servitor_session_unreadable">Could not read the transcript.</string>
+
+    <string name="servitor_send">Send</string>
+    <string name="servitor_steer">Steer</string>
+    <string name="servitor_follow_up">Follow up</string>
+    <string name="servitor_composer_idle">Message…</string>
+    <string name="servitor_composer_running">Steer the run…</string>
+    <string name="servitor_nothing_started">Nothing started: this session has no transcript to resume.</string>
+
+    <string name="servitor_abort">Abort</string>
+    <string name="servitor_release">Release</string>
+    <string name="servitor_release_ask">Release this session? Its slot goes back to the pool and its files and transcript are deleted.</string>
+    <string name="servitor_release_ask_running">Release this session? A run is active and will be stopped, then its slot goes back to the pool and its files and transcript are deleted.</string>
+    <string name="servitor_cancel">Cancel</string>
+    <string name="servitor_quarantined">The release was quarantined: %1$s</string>
+    <string name="servitor_not_released">The session was not released: %1$s</string>
+    <string name="servitor_abort_failed">The run was not stopped.</string>
+
+    <string name="servitor_call">call</string>
+    <string name="servitor_reasoning">reasoning</string>
+    <string name="servitor_failed">the tool failed</string>
+    <plurals name="servitor_chars_withheld">
+        <item quantity="one">%1$d char withheld</item>
+        <item quantity="other">%1$d chars withheld</item>
+    </plurals>
+    <plurals name="servitor_pictures">
+        <item quantity="one">%1$d picture</item>
+        <item quantity="other">%1$d pictures</item>
+    </plurals>
+    <string name="servitor_more">Show all</string>
 </resources>

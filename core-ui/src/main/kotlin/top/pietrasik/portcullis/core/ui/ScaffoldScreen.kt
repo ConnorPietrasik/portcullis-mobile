@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -39,6 +41,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ScaffoldScreen(
     title: String,
+    titleStyle: TextStyle = MaterialTheme.typography.headlineMedium,
     scrollable: Boolean = false,
     scrollState: ScrollState? = null,
     backdrop: @Composable BoxScope.() -> Unit = {},
@@ -54,15 +57,15 @@ fun ScaffoldScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .safeDrawingPadding() // edge-to-edge is on
+                        .safeDrawingPadding() // Bars, cutout and keyboard.
                         // Ahead of the scroll, so it stays put as the scroll moves.
                         .onGloballyPositioned { top.value = it.positionInWindow().y.roundToInt() }
                         .then(if (scrollable) Modifier.verticalScroll(scrollState ?: rememberScrollState()) else Modifier)
-                        .padding(24.dp),
+                        .padding(PaddingValues(horizontal = 24.dp, vertical = 8.dp)), // Insets are above.
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                        Text(text = title, style = titleStyle, modifier = Modifier.weight(1f))
                         actions()
                     }
                     body()
