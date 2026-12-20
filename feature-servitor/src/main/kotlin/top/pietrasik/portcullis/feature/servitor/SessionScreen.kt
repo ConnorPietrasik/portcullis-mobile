@@ -361,19 +361,22 @@ private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -
         }
     }
     LaunchedEffect(list) { snapshotFlow { list.canScrollForward }.collect { if (!it) following = true } }
-    // Transcript and last-row heights, so the follow re-runs as the keyboard and parsing change them.
+    // Transcript height and a tick on any row's size, so the follow re-runs as the keyboard,
+    // parsing and pictures change them.
     val height = remember { mutableIntStateOf(0) }
-    val newestHeight = remember { mutableIntStateOf(0) }
-    LaunchedEffect(rows.size, content, height.intValue, newestHeight.intValue) {
+    var measured by remember { mutableIntStateOf(0) }
+    LaunchedEffect(rows.size, content, height.intValue, measured) {
         if (!following || rows.isEmpty()) return@LaunchedEffect
-        // A screen at a time, a frame apart, until the bottom.
-        repeat(TailPasses) {
-            val last = list.layoutInfo.visibleItemsInfo.lastOrNull() ?: return@LaunchedEffect
+        // A screen at a time, a frame apart, until the bottom or a drag up.
+        while (following) {
+            val last = list.layoutInfo.visibleItemsInfo.lastOrNull() ?: break
             val viewport = list.layoutInfo.viewportEndOffset - list.layoutInfo.viewportStartOffset
             val below = if (last.index == rows.lastIndex) last.offset + last.size - viewport else viewport
-            if (below <= 0) return@LaunchedEffect
+            if (below <= 0) break
             // Default priority yields to a drag already started.
-            list.scroll(MutatePriority.Default) { scrollBy(below.toFloat()) }
+            var moved = 0f
+            list.scroll(MutatePriority.Default) { moved = scrollBy(below.toFloat()) }
+            if (moved <= 0f) break
             withFrameNanos { }
         }
     }
@@ -391,7 +394,7 @@ private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -
                 ordinalFor = { at -> ordinals[row.id to at] ?: at },
                 onFork = onFork,
                 busy = busy,
-                modifier = Modifier.onSizeChanged { if (row.id == rows.lastOrNull()?.id) newestHeight.intValue = it.height },
+                modifier = Modifier.onSizeChanged { measured++ },
             )
         }
     }
@@ -744,5 +747,3 @@ internal fun PollFailure.wording(unreadable: Int): String {
 }
 
 private const val ReleaseReason = "closed from the phone"
-
-private const val TailPasses = 30
