@@ -39,4 +39,9 @@
         <item quantity="other">%1$d pictures</item>
     </plurals>
     <string name="servitor_more">Show all</string>
+    <string name="servitor_fork_here">Fork from here</string>
+    <string name="servitor_copy_message">Copy message</string>
+    <string name="servitor_copied">Copied.</string>
+    <string name="servitor_fork_cancelled">Fork cancelled: nothing changed.</string>
+    <string name="servitor_fork_failed">The fork did not happen.</string>
 </resources>

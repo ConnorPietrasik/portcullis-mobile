@@ -36,6 +36,20 @@ class PanelsTest {
         assertEquals(setOf(Ask.message("e1")), panels.entries)
     }
 
+    // A fork swaps the branch: its ask and fold state go with the old one.
+    @Test
+    fun `a reset drops the ask and the folds`() {
+        val panels = Panels()
+        panels.buy(Ask.message("e1"))
+        panels.fold("m1/0")
+        assertFalse(panels.shown("m1/0"))
+
+        panels.reset()
+
+        assertEquals(emptySet<String>(), panels.entries)
+        assertTrue(panels.shown("m1/0"))
+    }
+
     // A row the phone minted names no entry, and there is nothing for a tap to do about it.
     @Test
     fun `no entry is no tap`() {

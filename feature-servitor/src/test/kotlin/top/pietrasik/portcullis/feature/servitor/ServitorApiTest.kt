@@ -184,6 +184,27 @@ class ServitorApiTest {
         assertEquals("/api/v1/sessions/s1/steer", server.takeRequest().target)
     }
 
+    // A fork rewinds the session in place; the answer carries pi's record verbatim, so extra fields land ignored.
+    @Test
+    fun `a fork posts the entry id and reads the verdict back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"forked":true,"cancelled":false,"text":"tidy it"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"forked":false,"cancelled":true}""").build())
+
+        val forked = requireNotNull(api.fork("s1", "e42").body)
+        assertTrue(forked.forked)
+        assertFalse(requireNotNull(forked.cancelled))
+        val cancelled = requireNotNull(api.fork("s1", "e42").body)
+        assertFalse(cancelled.forked)
+        assertTrue(requireNotNull(cancelled.cancelled))
+
+        val request = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/fork", request.target)
+        assertEquals("""{"entry_id":"e42"}""", requireNotNull(request.body).utf8())
+        val second = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/fork", second.target)
+        assertEquals("""{"entry_id":"e42"}""", requireNotNull(second.body).utf8())
+    }
+
     @Test
     fun `an abort carries no body`() = runTest {
         server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())

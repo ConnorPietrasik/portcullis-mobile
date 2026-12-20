@@ -1,13 +1,19 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -36,11 +45,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -49,7 +60,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
-import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -109,16 +119,26 @@ fun SessionScreen(
     var confirming by remember(sid) { mutableStateOf(false) }
     // One stop at a time.
     var stopping by remember(sid) { mutableStateOf(false) }
+    var forking by remember(sid) { mutableStateOf(false) }
+    var sending by remember(sid) { mutableStateOf(false) }
+    // Bumped on each fork: a naming read started on the old branch is stale once it lands.
+    var branch by remember(sid) { mutableIntStateOf(0) }
+    var forkCancelled by remember(sid) { mutableStateOf(false) }
+    var forkFailed by remember(sid) { mutableStateOf(false) }
+    // The forked message's text, for the composer to pick up once.
+    var prefill by remember(sid) { mutableStateOf<String?>(null) }
 
     fun dismiss() {
         control = null
         releaseNote = null
         abortFailed = false
+        forkCancelled = false
+        forkFailed = false
     }
 
     fun release() {
         // No abort first: the server kills a live run itself.
-        if (stopping) return
+        if (stopping || forking) return
         confirming = false
         dismiss()
         stopping = true
@@ -149,14 +169,17 @@ fun SessionScreen(
     // A settled minted row has no entry id yet: one branch read names it, and the
     // read is what buys its reasoning. A row still being written has no entry at all.
     fun requestNaming(id: String) {
-        if (id in namingInFlight) return
+        if (forking || id in namingInFlight) return
         namingInFlight = namingInFlight + id
+        val epoch = branch
         scope.launch {
             try {
                 val before = fold.transcript.value.rows.filter { it.id == id }
                 if (before.isEmpty()) return@launch
                 val beforeIds = fold.transcript.value.rows.map { it.id }.toSet()
                 val answer = api.messages(sid, askFlow.value)
+                // A fork in between swapped the branch: the re-attach reports any refusal.
+                if (epoch != branch) return@launch
                 when {
                     answer.failure?.isSessionGone == true -> onSessionGone()
                     answer.failure?.isReleased == true -> onReleased()
@@ -174,8 +197,38 @@ fun SessionScreen(
         }
     }
 
+    // Fork rewinds this session in place: drop the old branch, re-attach, and prefill the
+    // forked message for editing. The re-attach's own refusal handling leaves on 401/404.
+    fun fork(entryId: String, text: String) {
+        if (forking || stopping || sending || namingInFlight.isNotEmpty()) return
+        dismiss()
+        forking = true
+        scope.launch {
+            try {
+                val answer = api.fork(sid, entryId)
+                when {
+                    answer.failure?.isSessionGone == true -> onSessionGone()
+                    answer.failure?.isReleased == true -> onReleased()
+                    answer.failure != null -> control = answer.failure
+                    answer.body?.cancelled == true -> forkCancelled = true
+                    answer.body?.forked == true -> {
+                        branch++
+                        fold.running = false
+                        panels.reset()
+                        fold.snapshot(emptyList(), keepLive = false)
+                        prefill = text
+                        reopened++
+                    }
+                    else -> forkFailed = true
+                }
+            } finally {
+                forking = false
+            }
+        }
+    }
+
     fun abort() {
-        if (stopping) return
+        if (stopping || forking) return
         dismiss()
         stopping = true
         scope.launch {
@@ -199,9 +252,9 @@ fun SessionScreen(
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
             if (running) {
-                TextButton(onClick = ::abort, enabled = !stopping) { Text(stringResource(R.string.servitor_abort)) }
+                TextButton(onClick = ::abort, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_abort)) }
             }
-            TextButton(onClick = { confirming = true }, enabled = !stopping) { Text(stringResource(R.string.servitor_release)) }
+            TextButton(onClick = { confirming = true }, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_release)) }
         },
     ) {
         val failure = poll.failure
@@ -213,14 +266,16 @@ fun SessionScreen(
                 stringResource(R.string.servitor_session_reading),
             ) {
                 if (rows.isEmpty()) EmptyState(stringResource(R.string.servitor_session_empty))
-                else TranscriptList(rows, panels, ::requestNaming)
+                else TranscriptList(rows, panels, ::requestNaming, ::fork, forking || stopping || sending || namingInFlight.isNotEmpty())
             }
         }
         if (failure != null) {
             TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
         }
         val notice = releaseNote?.let { (res, errors) -> stringResource(res, errors) }
-            ?: if (abortFailed) stringResource(R.string.servitor_abort_failed)
+            ?: if (forkCancelled) stringResource(R.string.servitor_fork_cancelled)
+            else if (forkFailed) stringResource(R.string.servitor_fork_failed)
+            else if (abortFailed) stringResource(R.string.servitor_abort_failed)
             else control?.let { it.wording(R.string.servitor_session_unreadable) }
         notice?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.clickable { dismiss() })
@@ -229,6 +284,11 @@ fun SessionScreen(
             api = api,
             sid = sid,
             running = running,
+            busy = forking,
+            sending = sending,
+            onSendingChange = { sending = it },
+            prefill = prefill,
+            onPrefill = { prefill = null },
             onSessionGone = onSessionGone,
             onReleased = onReleased,
             // Said at once, so a `message_start` echo dedups against it; frames own `running`
@@ -243,7 +303,7 @@ fun SessionScreen(
         AlertDialog(
             onDismissRequest = { confirming = false },
             confirmButton = {
-                TextButton(onClick = ::release, enabled = !stopping) { Text(stringResource(R.string.servitor_release)) }
+                TextButton(onClick = ::release, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_release)) }
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.servitor_cancel)) } },
             text = {
@@ -274,11 +334,17 @@ internal class Panels {
     fun buy(entry: String?) {
         if (entry != null) entries = entries + entry
     }
+
+    /** A fork swaps the branch: its ask and fold state belong to the old one. */
+    fun reset() {
+        entries = emptySet()
+        shut.clear()
+    }
 }
 
 /** The transcript, followed at the tail unless the human has dragged up to read it. */
 @Composable
-private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -> Unit) {
+private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -> Unit, onFork: (String, String) -> Unit, busy: Boolean) {
     val list = rememberLazyListState()
     var following by remember { mutableStateOf(true) }
     // All rows' content size: any part grows without the row count moving, including a live
@@ -323,6 +389,8 @@ private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -
                 panels = panels,
                 onNaming = onNaming,
                 ordinalFor = { at -> ordinals[row.id to at] ?: at },
+                onFork = onFork,
+                busy = busy,
                 modifier = Modifier.onSizeChanged { if (row.id == rows.lastOrNull()?.id) newestHeight.intValue = it.height },
             )
         }
@@ -330,9 +398,9 @@ private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -
 }
 
 @Composable
-private fun RowView(row: Row, panels: Panels, onNaming: (String) -> Unit, ordinalFor: (Int) -> Int, modifier: Modifier = Modifier) {
+private fun RowView(row: Row, panels: Panels, onNaming: (String) -> Unit, ordinalFor: (Int) -> Int, onFork: (String, String) -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     Slab(modifier.fillMaxWidth()) {
-        row.parts.forEachIndexed { at, part -> PartView(row, part, partKey(row, at, part, ordinalFor(at)), panels, onNaming) }
+        row.parts.forEachIndexed { at, part -> PartView(row, part, partKey(row, at, part, ordinalFor(at)), panels, onNaming, onFork, busy) }
     }
 }
 
@@ -356,7 +424,7 @@ internal fun reasoningOrdinals(rows: List<Row>): Map<Pair<String, Int>, Int> {
 }
 
 @Composable
-private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming: (String) -> Unit) {
+private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming: (String) -> Unit, onFork: (String, String) -> Unit, busy: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Held, not rebuilt per delta: a new set discards the renderer's parse.
     val components = remember { markdownComponents(table = ::WeightedTable) }
@@ -365,15 +433,21 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
         PartKind.Prose -> if (row.role == Msg.Role.assistant) {
             // Plain Markdown, not rememberStreamingMarkdownState: append-only, no reset, and a
             // snapshot can replace a row mid-write.
-            Markdown(part.body, components = components, modifier = Modifier.fillMaxWidth())
+            SelectionContainer {
+                Markdown(part.body, components = components, modifier = Modifier.fillMaxWidth())
+            }
         } else if (part.body.isEmpty() && part.bodyChars != null) {
             Text(
                 charsWithheld(part.bodyChars),
                 style = MaterialTheme.typography.labelSmall,
                 color = muted,
             )
+        } else if (row.role == Msg.Role.user) {
+            UserText(row, part, onFork, busy)
         } else {
-            Text(part.body, style = MaterialTheme.typography.bodyMedium)
+            SelectionContainer {
+                Text(part.body, style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
         PartKind.Reasoning -> {
@@ -388,7 +462,9 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
                 panels = panels,
                 onNaming = if (row.minted && !row.live) ({ onNaming(row.id) }) else null,
             )
-            if (held && panels.shown(key)) Text(part.body, style = MaterialTheme.typography.bodySmall, color = muted)
+            if (held && panels.shown(key)) SelectionContainer {
+                Text(part.body, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
         }
 
         PartKind.Call -> {
@@ -423,6 +499,41 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
                         Buy(charsWithheld(it.chars), call, panels)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A user's message: long-press forks (once the server has named it) or copies the whole message.
+ * Not a SelectionContainer: its long-press is the menu's, and the two do not share a gesture. */
+@Composable
+private fun UserText(row: Row, part: Part, onFork: (String, String) -> Unit, busy: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    Box {
+        Text(
+            part.body,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (!row.minted && part.body.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.servitor_fork_here)) },
+                    enabled = !busy,
+                    onClick = { menu = false; onFork(row.id, part.body) },
+                )
+            }
+            if (part.body.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.servitor_copy_message)) },
+                    onClick = {
+                        menu = false
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(null, part.body))
+                        Toast.makeText(context, R.string.servitor_copied, Toast.LENGTH_SHORT).show()
+                    },
+                )
             }
         }
     }
@@ -512,11 +623,13 @@ private const val PictureMaxSide = 1024
 private fun Monospace(text: String, identity: String) {
     var all by remember(identity) { mutableStateOf(false) }
     val cut = !all && text.length > BodyChars
-    Text(
-        text = if (cut) text.take(BodyChars) else text,
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    SelectionContainer {
+        Text(
+            text = if (cut) text.take(BodyChars) else text,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (cut) TextButton(onClick = { all = true }) { Text(stringResource(R.string.servitor_more)) }
 }
 
@@ -531,6 +644,11 @@ private fun Composer(
     api: ServitorApi,
     sid: String,
     running: Boolean,
+    busy: Boolean,
+    sending: Boolean,
+    onSendingChange: (Boolean) -> Unit,
+    prefill: String?,
+    onPrefill: () -> Unit,
     onSessionGone: () -> Unit,
     onReleased: () -> Unit,
     /** Optimistic row for the tap, before the answer: returns its id for [onRetract]. */
@@ -541,14 +659,23 @@ private fun Composer(
 ) {
     val scope = rememberCoroutineScope()
     var typed by rememberSaveable(sid) { mutableStateOf("") }
-    var sending by remember(sid) { mutableStateOf(false) }
     var refused by remember(sid) { mutableStateOf<PollFailure?>(null) }
     var idle by remember(sid) { mutableStateOf(false) }
 
+    // A fork hands the forked message back for editing.
+    LaunchedEffect(prefill) {
+        if (prefill != null) {
+            typed = prefill
+            refused = null
+            idle = false
+            onPrefill()
+        }
+    }
+
     fun send(queue: Boolean) {
         val text = typed.trim()
-        if (sending || text.isEmpty()) return
-        sending = true
+        if (sending || busy || text.isEmpty()) return
+        onSendingChange(true)
         refused = null
         idle = false
         typed = ""
@@ -561,7 +688,7 @@ private fun Composer(
                 running -> api.steer(sid, text)
                 else -> api.prompt(sid, text)
             }
-            sending = false
+            onSendingChange(false)
             val failure = answer.failure
             if (failure?.isSessionGone == true) {
                 onSessionGone()
@@ -586,7 +713,7 @@ private fun Composer(
                 refused = null
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !sending,
+            enabled = !sending && !busy,
             placeholder = {
                 Text(stringResource(if (running) R.string.servitor_composer_running else R.string.servitor_composer_idle))
             },
@@ -596,9 +723,9 @@ private fun Composer(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
                 onClick = { send(queue = true) },
-                enabled = running && !sending && typed.isNotBlank(),
+                enabled = running && !sending && !busy && typed.isNotBlank(),
             ) { Text(stringResource(R.string.servitor_follow_up)) }
-            Button(onClick = { send(queue = false) }, enabled = !sending && typed.isNotBlank()) {
+            Button(onClick = { send(queue = false) }, enabled = !sending && !busy && typed.isNotBlank()) {
                 Text(stringResource(if (running) R.string.servitor_steer else R.string.servitor_send))
             }
         }

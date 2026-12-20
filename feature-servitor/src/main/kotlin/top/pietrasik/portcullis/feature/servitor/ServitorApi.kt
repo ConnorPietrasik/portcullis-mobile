@@ -17,6 +17,8 @@ import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
+import top.pietrasik.portcullis.feature.servitor.models.ForkBody
+import top.pietrasik.portcullis.feature.servitor.models.Forked
 import top.pietrasik.portcullis.feature.servitor.models.Messages
 import top.pietrasik.portcullis.feature.servitor.models.Ok
 import top.pietrasik.portcullis.feature.servitor.models.PromptBody
@@ -35,7 +37,7 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
 
     private val held = Held<SessionList>()
 
-    /** Abort waits out a two-minute settle; release adds a kill and a sweep. */
+    /** Abort waits out a two-minute settle; release adds a kill and a sweep; a fork aborts a live run first. */
     private val stopping = api.withReadTimeout(Duration.ofSeconds(STOPPING_SEC))
 
     /** Writes wait on a respawn plus the server's 30s prompt RPC. */
@@ -98,6 +100,10 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
 
     suspend fun followUp(sid: String, text: String): Poll<Disposition> =
         write(route(sid, FollowUp), apiJson.encodeToString(SteerBody.serializer(), SteerBody(text)), Disposition.serializer(), writing)
+
+    /** Fork from a previous user message: the session rewinds in place, so the caller re-reads it. */
+    suspend fun fork(sid: String, entryId: String): Poll<Forked> =
+        write(route(sid, Fork), apiJson.encodeToString(ForkBody.serializer(), ForkBody(entryId)), Forked.serializer(), stopping)
 
     suspend fun abort(sid: String): Poll<Ok> = write(route(sid, Abort), null, Ok.serializer(), stopping)
 
@@ -162,6 +168,7 @@ private const val After = "after"
 private const val Prompt = "prompt"
 private const val Steer = "steer"
 private const val FollowUp = "follow-up"
+private const val Fork = "fork"
 private const val Abort = "abort"
 private const val Release = "release"
 private val JSON = "application/json".toMediaType()
