@@ -11,7 +11,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 ## Constraints
 
 - API 37 is the floor. No legacy support / fallbacks: nothing older installs.
-- The cellular link is metered. Poll intervals, ETags and cancelling a request when its screen goes away are all for that reason.
+- The cellular link is metered. Minimize the amount of data used when on cellular.
 - Portcullis, Servitor and the edge config are ours. "The server would need to change" is a to-do in a repo next door, never a constraint on this app.
 - There is no emulator.
 - Stub the intricate parts (chunked uploads, metering, SSE reconnect on `Last-Event-ID`) and give the real server a careful manual pass.

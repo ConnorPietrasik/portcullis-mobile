@@ -1,0 +1,1 @@
+{"outbox":[{"path":"notes/report.md","size":5,"mtime":1797051234.5,"sha256":null,"mime":"text/markdown","stable":true},{"path":"a.md","size":1,"mtime":1797051234.5,"sha256":"abc","mime":"text/markdown","stable":false}],"uploads":[{"name":"shot.png","sha256":"def","size":42,"mime":"image/png","ts":1797051234.5}]}

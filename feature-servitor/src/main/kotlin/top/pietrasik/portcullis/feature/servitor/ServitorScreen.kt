@@ -2,6 +2,7 @@ package top.pietrasik.portcullis.feature.servitor
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -10,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,7 +33,13 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 
 /** One card per session the server still holds. */
 @Composable
-fun ServitorScreen(api: ServitorApi, onOpen: (SessionRow) -> Unit, onSessionGone: () -> Unit) {
+fun ServitorScreen(
+    api: ServitorApi,
+    seen: SeenOutbox,
+    downloads: Downloads,
+    onOpen: (SessionRow) -> Unit,
+    onSessionGone: () -> Unit,
+) {
     // Nothing here polls: the stream says when the list moved, and these two counters restart the
     // feed when a `gap` ends it or a fetch never answered.
     var reopened by remember(api) { mutableIntStateOf(0) }
@@ -40,6 +49,51 @@ fun ServitorScreen(api: ServitorApi, onOpen: (SessionRow) -> Unit, onSessionGone
     OnScreenEffect(api, attempt, reopened) { sessionFeed(api) { reopened++ }.collect { poll = it } }
     RefusalEffect(poll.failure.isSessionGone, onSessionGone)
 
+    val scope = rememberCoroutineScope()
+    var confirming by remember { mutableStateOf<SessionRow?>(null) }
+    var releasing by remember { mutableStateOf<String?>(null) }
+    var releaseNote by remember { mutableStateOf<Pair<Int, String>?>(null) }
+
+    fun release(row: SessionRow) {
+        if (releasing != null) return
+        confirming = null
+        releaseNote = null
+        releasing = row.id
+        scope.launch {
+            try {
+                val answer = api.release(row.id, ReleaseReason)
+                val body = answer.body
+                when {
+                    answer.body?.done == true -> {
+                        seen.forget(row.id)
+                        downloads.forget(row.id)
+                        attempt++
+                    }
+                    answer.failure.isSessionGone -> onSessionGone()
+                    answer.failure.isReleased -> {
+                        seen.forget(row.id)
+                        downloads.forget(row.id)
+                        attempt++
+                    }
+                    answer.failure != null ->
+                        releaseNote = R.string.servitor_not_released to
+                            ((answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank) ?: "")
+                    // Not done: a body with errors says why; a body without them (or no
+                    // body and no failure) has nothing to quote after the colon.
+                    body != null ->
+                        releaseNote = if (body.errors.isEmpty()) {
+                            R.string.servitor_not_released_plain to ""
+                        } else {
+                            R.string.servitor_not_released to body.errors.joinToString("; ")
+                        }
+                    else -> releaseNote = R.string.servitor_not_released_plain to ""
+                }
+            } finally {
+                releasing = null
+            }
+        }
+    }
+
     ScaffoldScreen(
         title = stringResource(R.string.servitor_title),
         scrollable = true,
@@ -47,9 +101,25 @@ fun ServitorScreen(api: ServitorApi, onOpen: (SessionRow) -> Unit, onSessionGone
     ) {
         ReadingState(poll.body, poll.failure?.wording(R.string.servitor_unreadable), stringResource(R.string.servitor_reading)) { listed ->
             if (listed.sessions.isEmpty()) EmptyState(stringResource(R.string.servitor_empty))
-            else listed.sessions.forEach { SessionCard(it, onOpen) }
+            else listed.sessions.forEach { SessionCard(it, onOpen) { if (releasing == null) confirming = it } }
         }
         if (poll.failure != null) TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
+        releaseNote?.let { (res, errors) ->
+            Text(stringResource(res, errors), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+
+    confirming?.let { row ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            confirmButton = {
+                TextButton(onClick = { release(row) }, enabled = releasing == null) { Text(stringResource(R.string.servitor_release)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.servitor_cancel)) }
+            },
+            text = { Text(stringResource(R.string.servitor_release_ask)) },
+        )
     }
 }
 
@@ -61,8 +131,8 @@ internal fun PollFailure?.messageRes(unreadable: Int): Int = when {
 }
 
 @Composable
-private fun SessionCard(row: SessionRow, onOpen: (SessionRow) -> Unit) {
-    Slab(Modifier.fillMaxWidth(), onClick = { onOpen(row) }) {
+private fun SessionCard(row: SessionRow, onOpen: (SessionRow) -> Unit, onLongClick: (SessionRow) -> Unit) {
+    Slab(Modifier.fillMaxWidth(), onClick = { onOpen(row) }, onLongClick = { onLongClick(row) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(row.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             row.browserHandoff?.let { HandoffBadge(it) }

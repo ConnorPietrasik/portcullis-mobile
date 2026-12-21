@@ -52,6 +52,9 @@ class SessionDetailTest {
     /** Dialog answers in order; unqueued reads answer with an empty set. */
     private val dialogAnswers = ConcurrentLinkedQueue<MockResponse>()
 
+    /** File listing answers in order; unqueued reads answer with the fixture. */
+    private val fileAnswers = ConcurrentLinkedQueue<MockResponse>()
+
     /** Row reads in order; unqueued reads answer with the current row. */
     private val rowAnswers = ConcurrentLinkedQueue<MockResponse>()
 
@@ -88,6 +91,7 @@ class SessionDetailTest {
                     path.endsWith("/messages") -> answer(snapshots.poll())
                     path.endsWith("/events") -> streams.poll()?.let { answer(it, EventStream) } ?: hold()
                     path.endsWith("/dialogs") -> dialogAnswers.poll() ?: answer("{\"dialogs\":[]}")
+                    path.endsWith("/files") -> fileAnswers.poll() ?: answer(fixture("files"))
                     else -> rowAnswers.poll() ?: answer(apiJson.encodeToString(SessionRow.serializer(), row))
                 }
             }
@@ -503,6 +507,44 @@ class SessionDetailTest {
     /** Attach, collecting into nothing: these tests read what was asked for. */
     private fun CoroutineScope.launched(ask: List<String> = listOf(Ask.Tools)) =
         launch { sessionDetail(api, sid, MutableStateFlow(ask), Fold(), PendingDialogs(), mutableStateOf<String?>(null)) {}.collect { } }
+
+    @Test
+    fun `the file listing is read on attach`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+
+        val attach = launched()
+        val read = awaitAsked { it.endsWith("/files") }
+
+        attach.cancel()
+        assertEquals("/api/v1/sessions/$sid/files", read)
+    }
+
+    @Test
+    fun `a files_changed frame applies the delta without a re-fetch`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: files_changed\ndata: {\"added\":[],\"changed\":[],\"removed\":[\"a.md\"],\"at\":1.0}\n\n")
+
+        val files = SessionFiles()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), files) {}.collect { }
+        }
+        withTimeout(AwaitMillis) {
+            while (files.state.value.body?.outbox?.map { it.path } != listOf("notes/report.md")) delay(AwaitStepMillis)
+        }
+        attach.cancel()
+
+        assertEquals(1, asked.count { it.endsWith("/files") }, asked.joinToString())
+    }
+
+    @Test
+    fun `a file_uploaded frame revalidates the listing`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: file_uploaded\ndata: {}\n\n")
+
+        val attach = launched()
+        awaitAskedCount({ it.endsWith("/files") }, 2)
+        attach.cancel()
+    }
 
     /** The first path matching [what], which the reader issues on its own thread. */
     private suspend fun awaitAsked(what: (String) -> Boolean): String = withTimeout(AwaitMillis) {

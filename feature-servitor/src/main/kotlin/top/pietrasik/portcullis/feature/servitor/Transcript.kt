@@ -719,6 +719,7 @@ internal fun sessionDetail(
     fold: Fold,
     dialogs: PendingDialogs,
     handoff: MutableState<String?>,
+    files: SessionFiles = SessionFiles(),
     onGap: () -> Unit,
 ): Flow<Poll<Transcript>> = channelFlow {
     var snapshotAsk = ask.value
@@ -783,7 +784,8 @@ internal fun sessionDetail(
         }
     }
     startTail()
-    // The pending set seeds after the tail opens, so a slow dialogs read does not hold live frames; they queue.
+    // The pending set and the file listing seed after the tail opens, so a slow read does not hold live frames; they queue.
+    files.refresh(api.files(sid))
     refreshDialogs()
 
     val watching = launch {
@@ -827,6 +829,8 @@ internal fun sessionDetail(
             var refusal: PollFailure? = null
             when (signal.event) {
                 DialogPending, DialogAnswered, DialogResolved -> refusal = refreshDialogs()
+                FilesChanged -> api.applyFilesDelta(sid, signal.data)?.let(files::delta)
+                FileUploaded, FileDeleted, FileRenamed -> files.refresh(api.files(sid))
                 BrowserHandoff -> {
                     val read = api.session(sid)
                     read.body?.let { handoff.value = it.browserHandoff }
@@ -866,6 +870,10 @@ private const val DialogPending = "extension_dialog"
 private const val DialogAnswered = "extension_dialog_answered"
 private const val DialogResolved = "extension_dialog_resolved"
 private const val BrowserHandoff = "browser_handoff"
+private const val FilesChanged = "files_changed"
+private const val FileUploaded = "file_uploaded"
+private const val FileDeleted = "file_deleted"
+private const val FileRenamed = "file_renamed"
 
 /** The stream's own resync frame, which is not a kind. */
 internal const val Gap = "gap"

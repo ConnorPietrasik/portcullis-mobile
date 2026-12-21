@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -88,6 +87,8 @@ fun SessionScreen(
     name: String,
     bodies: Bodies,
     metering: NetworkMetering,
+    seen: SeenOutbox,
+    onOpenFiles: () -> Unit,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -95,6 +96,7 @@ fun SessionScreen(
     val panels = remember(sid) { Panels() }
     val fold = remember(sid) { Fold() }
     val dialogs = remember(sid) { PendingDialogs() }
+    val files = remember(sid) { SessionFiles() }
     val handoff = remember(sid) { mutableStateOf<String?>(null) }
     // Settings half of the ask; a metered link stops asking for bodies it was asking for.
     val categories = openingAsk(bodies.policy(BodyKind.Tools), bodies.policy(BodyKind.Reasoning), link)
@@ -107,20 +109,19 @@ fun SessionScreen(
     var attempt by remember(sid) { mutableIntStateOf(0) }
     var poll by remember(sid) { mutableStateOf(Poll<Transcript>()) }
     OnScreenEffect(api, sid, attempt, reopened) {
-        sessionDetail(api, sid, askFlow, fold, dialogs, handoff) { reopened++ }.collect { poll = it }
+        sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files) { reopened++ }.collect { poll = it }
     }
     RefusalEffect(poll.failure.isSessionGone, onSessionGone)
     RefusalEffect(poll.failure.isReleased, onReleased)
+    RefusalEffect(files.state.value.failure.isSessionGone, onSessionGone)
+    RefusalEffect(files.state.value.failure.isReleased, onReleased)
 
     val scope = rememberCoroutineScope()
     // Read the fold, not `poll`: the composer writes between frames.
     val transcript = fold.transcript.value
     val running = transcript.running
     var control by remember(sid) { mutableStateOf<PollFailure?>(null) }
-    // Resource + errors, resolved at the draw site (not a composition).
-    var releaseNote by remember(sid) { mutableStateOf<Pair<Int, String>?>(null) }
     var abortFailed by remember(sid) { mutableStateOf(false) }
-    var confirming by remember(sid) { mutableStateOf(false) }
     // One stop at a time.
     var stopping by remember(sid) { mutableStateOf(false) }
     var forking by remember(sid) { mutableStateOf(false) }
@@ -134,38 +135,9 @@ fun SessionScreen(
 
     fun dismiss() {
         control = null
-        releaseNote = null
         abortFailed = false
         forkCancelled = false
         forkFailed = false
-    }
-
-    fun release() {
-        // No abort first: the server kills a live run itself.
-        if (stopping || forking) return
-        confirming = false
-        dismiss()
-        stopping = true
-        scope.launch {
-            try {
-                val answer = api.release(sid, ReleaseReason)
-                val body = answer.body
-                when {
-                    body == null -> when {
-                        answer.failure.isSessionGone -> onSessionGone()
-                        answer.failure.isReleased -> onReleased()
-                        else -> control = answer.failure
-                    }
-                    // Not done (e.g. quarantined): show the errors and stay.
-                    body.done -> onReleased()
-                    else -> releaseNote = (
-                        if (body.quarantined) R.string.servitor_quarantined else R.string.servitor_not_released
-                    ) to body.errors.joinToString("; ")
-                }
-            } finally {
-                stopping = false
-            }
-        }
     }
 
     var answering by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
@@ -294,7 +266,8 @@ fun SessionScreen(
             if (running) {
                 TextButton(onClick = ::abort, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_abort)) }
             }
-            TextButton(onClick = { confirming = true }, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_release)) }
+            val outbox = files.state.value.body?.outbox.orEmpty()
+            FilesIcon(outbox.isNotEmpty(), seen.hasUnseen(sid, outbox), onOpenFiles)
         },
     ) {
         val failure = poll.failure
@@ -312,8 +285,7 @@ fun SessionScreen(
         if (failure != null) {
             TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
         }
-        val notice = releaseNote?.let { (res, errors) -> stringResource(res, errors) }
-            ?: if (forkCancelled) stringResource(R.string.servitor_fork_cancelled)
+        val notice = if (forkCancelled) stringResource(R.string.servitor_fork_cancelled)
             else if (forkFailed) stringResource(R.string.servitor_fork_failed)
             else if (abortFailed) stringResource(R.string.servitor_abort_failed)
             else control?.let { it.wording(R.string.servitor_session_unreadable) }
@@ -337,23 +309,6 @@ fun SessionScreen(
             onSaid = fold::say,
             onRetract = fold::retract,
             onStarted = { fold.running = true },
-        )
-    }
-
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            confirmButton = {
-                TextButton(onClick = ::release, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_release)) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.servitor_cancel)) } },
-            text = {
-                Text(
-                    stringResource(
-                        if (running) R.string.servitor_release_ask_running else R.string.servitor_release_ask,
-                    ),
-                )
-            },
         )
     }
 }
@@ -786,5 +741,3 @@ internal fun PollFailure.wording(unreadable: Int): String {
     val reason = (this as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
     return reason ?: stringResource(messageRes(unreadable))
 }
-
-private const val ReleaseReason = "closed from the phone"

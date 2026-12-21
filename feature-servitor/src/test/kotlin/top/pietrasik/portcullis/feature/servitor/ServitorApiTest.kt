@@ -7,6 +7,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.junit5.StartStop
 import okhttp3.OkHttpClient
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -96,6 +97,183 @@ class ServitorApiTest {
         assertEquals("\"rows-7\"", server.takeRequest().headers["If-None-Match"])
         assertNull(second.failure)
         assertEquals(first.body, second.body)
+    }
+
+    // The listing revalidates, so an unchanged one costs headers rather than rows.
+    @Test
+    fun `the file listing revalidates, and a 304 leaves it standing`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.files("s1")
+        val second = api.files("s1")
+
+        assertEquals("/api/v1/sessions/s1/files", server.takeRequest().target)
+        assertEquals("\"files-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+        assertEquals(listOf("notes/report.md", "a.md"), requireNotNull(first.body).outbox.map { it.path })
+        assertEquals(listOf("shot.png"), requireNotNull(first.body).uploads.map { it.name })
+    }
+
+    // A delta touches outbox only, keyed by path: added and changed upsert, removed deletes.
+    @Test
+    fun `a files_changed delta updates the held outbox and leaves uploads alone`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        api.files("s1")
+
+        val delta = api.applyFilesDelta(
+            "s1",
+            """{"added":[{"path":"new.md","size":2,"mtime":1797051235.0,"sha256":null,"mime":"text/markdown","stable":false}],"changed":[{"path":"a.md","size":9,"mtime":1797051235.0,"sha256":"zzz","mime":"text/markdown","stable":true}],"removed":["notes/report.md"],"at":1797051235.0}""",
+        )
+
+        val listing = requireNotNull(delta)
+        assertEquals(listOf("a.md", "new.md"), listing.outbox.map { it.path })
+        assertEquals(9, listing.outbox.first().propertySize)
+        assertEquals(listOf("shot.png"), listing.uploads.map { it.name })
+    }
+
+    // A delta with nothing held is dropped: the next fetch is authoritative.
+    @Test
+    fun `a delta before any listing is dropped`() {
+        assertNull(api.applyFilesDelta("s1", """{"added":[],"changed":[],"removed":[],"at":1.0}"""))
+    }
+
+    // Nothing moved, so the pair and its validator stand: the next fetch still revalidates.
+    @Test
+    fun `an empty delta leaves the held listing and its validator alone`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        val first = api.files("s1")
+        server.takeRequest()
+
+        assertNull(api.applyFilesDelta("s1", """{"added":[],"changed":[],"removed":[],"at":1.0}"""))
+
+        server.enqueue(MockResponse.Builder().code(304).build())
+        val second = api.files("s1")
+
+        assertEquals("\"files-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+    }
+
+    // A frame that does not parse leaves the held pair alone, removals included.
+    @Test
+    fun `a malformed delta leaves the held listing alone`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        val first = api.files("s1")
+        server.takeRequest()
+
+        assertNull(api.applyFilesDelta("s1", """{"added":[],"changed":[],"removed":"a.md","at":1.0}"""))
+        assertNull(api.applyFilesDelta("s1", """{"added":"a.md","changed":[],"removed":[],"at":1.0}"""))
+        assertNull(api.applyFilesDelta("s1", """{"added":[],"changed":[],"removed":[1],"at":1.0}"""))
+
+        server.enqueue(MockResponse.Builder().code(304).build())
+        val second = api.files("s1")
+
+        assertEquals("\"files-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+    }
+
+    // A 304 after a delta names the pre-delta body, so the held pair drops and the fetch re-runs unconditional.
+    @Test
+    fun `a 304 after a delta re-fetches without the validator`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        api.files("s1")
+        server.takeRequest()
+        api.applyFilesDelta("s1", """{"added":[],"changed":[],"removed":["a.md"],"at":1.0}""")
+        server.enqueue(MockResponse.Builder().code(304).build())
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-8\"").body(fixture("files")).build())
+
+        val refetched = api.files("s1")
+
+        assertEquals("\"files-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals(listOf("notes/report.md", "a.md"), requireNotNull(refetched.body).outbox.map { it.path })
+    }
+
+    @Test
+    fun `a download streams the addressed file into the caller's stream`() = runTest {
+        val bytes = ByteArray(3 * 8192) { it.toByte() }
+        server.enqueue(MockResponse.Builder().body(okio.Buffer().write(bytes)).build())
+
+        val written = java.io.ByteArrayOutputStream()
+        val answer = api.downloadFile("s1", "outbox/notes/report.md", written)
+
+        assertEquals("/api/v1/sessions/s1/files/outbox/notes/report.md", server.takeRequest().target)
+        assertNull(answer.failure)
+        assertArrayEquals(bytes, written.toByteArray())
+    }
+
+    @Test
+    fun `an archive sends one path parameter per addressed entry`() = runTest {
+        server.enqueue(MockResponse.Builder().body("zip").build())
+
+        val written = java.io.ByteArrayOutputStream()
+        val answer = api.downloadArchive("s1", listOf("outbox/a.md", "uploads/shot.png"), written)
+
+        val target = server.takeRequest().target
+        assertTrue(target.startsWith("/api/v1/sessions/s1/files/archive?"), target)
+        assertTrue(target.contains("path=outbox%2Fa.md"), target)
+        assertTrue(target.contains("path=uploads%2Fshot.png"), target)
+        assertNull(answer.failure)
+        assertEquals("zip", written.toString())
+    }
+
+    @Test
+    fun `a rename patches the addressed file with the area-prefixed new path`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"from":"notes/report.md","to":"notes/report-v2.md","size":5}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"from":"shot.png","to":"shot-2.png","size":42}""").build())
+
+        val outbox = requireNotNull(api.renameFile("s1", "outbox/notes/report.md", "notes/report-v2.md").body)
+        val inbox = requireNotNull(api.renameFile("s1", "uploads/shot.png", "shot-2.png").body)
+
+        val first = server.takeRequest()
+        assertEquals("PATCH", first.method)
+        assertEquals("/api/v1/sessions/s1/files/outbox/notes/report.md", first.target)
+        assertEquals("""{"to":"outbox/notes/report-v2.md"}""", requireNotNull(first.body).utf8())
+        assertEquals("notes/report-v2.md", outbox.to)
+        assertEquals("/api/v1/sessions/s1/files/uploads/shot.png", server.takeRequest().target)
+        assertEquals("shot-2.png", inbox.to)
+    }
+
+    // A rename's `to` is trimmed, leading slashes dropped, and prefixed with the source's own
+    // area, so a padded or cross-area spelling lands inside the area instead of 404ing.
+    @Test
+    fun `a rename normalizes a padded or cross-area new path into the source area`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"from":"notes/report.md","to":"v2/report-v2.md","size":5}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"from":"shot.png","to":"shot-2.png","size":42}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"from":"a.md","to":"uploads/a.md","size":1}""").build())
+
+        api.renameFile("s1", "outbox/notes/report.md", "  v2/report-v2.md  ")
+        api.renameFile("s1", "uploads/shot.png", "/shot-2.png")
+        api.renameFile("s1", "outbox/a.md", "uploads/a.md")
+
+        assertEquals("""{"to":"outbox/v2/report-v2.md"}""", requireNotNull(server.takeRequest().body).utf8())
+        assertEquals("""{"to":"uploads/shot-2.png"}""", requireNotNull(server.takeRequest().body).utf8())
+        assertEquals("""{"to":"outbox/uploads/a.md"}""", requireNotNull(server.takeRequest().body).utf8())
+    }
+
+    // Only a 404 naming the session itself means the session is gone; a file-level 404 must not eject the screen.
+    @Test
+    fun `a 404 is a gone session only when it names the session`() {
+        assertTrue(PollFailure.Refused(404, "no such session").isNoSuchSession)
+        assertFalse(PollFailure.Refused(404, "no such file").isNoSuchSession)
+        assertFalse(PollFailure.Refused(404, "outbox/a.md already exists").isNoSuchSession)
+        assertFalse(PollFailure.Refused(404, null).isNoSuchSession)
+        assertFalse(PollFailure.Refused(401, "no such session").isNoSuchSession)
+    }
+
+    @Test
+    fun `a delete removes the addressed file and reads the answer back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"outbox/a.md","size":1}""").build())
+
+        val removed = requireNotNull(api.deleteFile("s1", "outbox/a.md").body)
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/v1/sessions/s1/files/outbox/a.md", request.target)
+        assertEquals("outbox/a.md", removed.deleted)
     }
 
     @Test
@@ -267,6 +445,31 @@ class ServitorApiTest {
         assertFalse(Disposition("handled").nothing)
         // A value this app has never seen is treated as a run that is coming, which the frames correct.
         assertTrue(Disposition("something new").started)
+    }
+
+    // A release that is done, or that names the session gone, drops the held listing: the next
+    // fetch is unconditional either way.
+    @Test
+    fun `a release drops the held file listing`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        api.files("s1")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such session"}""").build())
+        api.release("s1", "closed from the phone")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-8\"").body(fixture("files")).build())
+        api.files("s1")
+        assertNull(server.takeRequest().headers["If-None-Match"])
+
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-7\"").body(fixture("files")).build())
+        api.files("s2")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().body("""{"released":true,"quarantined":false,"errors":[],"config_pruned":[]}""").build())
+        api.release("s2", "closed from the phone")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-8\"").body(fixture("files")).build())
+        api.files("s2")
+        assertNull(server.takeRequest().headers["If-None-Match"])
     }
 
     // Already-free release is the server's no-op, and still done.

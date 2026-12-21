@@ -2,7 +2,7 @@ package top.pietrasik.portcullis.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,7 +114,7 @@ private val SlabEdge = 1.dp
  * [onClick] makes it a way in, and the ripple is laid over the stone rather than under it.
  */
 @Composable
-fun Slab(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Slab(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val wall = LocalWall.current
     Column(
         modifier
@@ -122,10 +122,15 @@ fun Slab(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: 
             .background(Brush.verticalGradient(listOf(wall.stoneHigh, lerp(wall.stoneHigh, wall.mortar, 0.35f))))
             .border(SlabEdge, wall.mortar, SlabCorner)
             .then(
-                if (onClick == null) {
+                if (onClick == null && onLongClick == null) {
                     Modifier
                 } else {
-                    Modifier.clickable(interactionSource = null, indication = ripple()) { onClick() }
+                    Modifier.combinedClickable(
+                        interactionSource = null,
+                        indication = ripple(),
+                        onClick = { onClick?.invoke() },
+                        onLongClick = { onLongClick?.invoke() },
+                    )
                 },
             )
             .padding(16.dp),

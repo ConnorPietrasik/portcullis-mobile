@@ -49,8 +49,11 @@ import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
 import top.pietrasik.portcullis.feature.servitor.Bodies
+import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
+import top.pietrasik.portcullis.feature.servitor.FilesScreen
+import top.pietrasik.portcullis.feature.servitor.SeenOutbox
 import top.pietrasik.portcullis.feature.servitor.SessionScreen
 import javax.inject.Inject
 
@@ -92,6 +95,12 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var bodies: Bodies
+
+    @Inject
+    lateinit var seenOutbox: SeenOutbox
+
+    @Inject
+    lateinit var downloads: Downloads
 
     @Inject
     lateinit var signOut: SignOut
@@ -140,7 +149,7 @@ class MainActivity : ComponentActivity() {
                 when (session) {
                     is StoredSession.Ready ->
                         SignedIn(
-                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, signOut, onSessionRead,
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, seenOutbox, downloads, signOut, onSessionRead,
                         )
 
                     StoredSession.Locked -> LockedScreen(onUnlock)
@@ -196,6 +205,8 @@ private fun SignedIn(
     folds: Folds,
     pageLimit: PageLimit,
     bodies: Bodies,
+    seenOutbox: SeenOutbox,
+    downloads: Downloads,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -265,6 +276,8 @@ private fun SignedIn(
             entry<Servitor> {
                 ServitorScreen(
                     api = servitor,
+                    seen = seenOutbox,
+                    downloads = downloads,
                     onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
                     onSessionGone = onSessionGone,
                 )
@@ -276,6 +289,8 @@ private fun SignedIn(
                 val onReleased = {
                     if (!released && backStack.lastOrNull() is ServitorSession) {
                         released = true
+                        seenOutbox.forget(it.sid)
+                        downloads.forget(it.sid)
                         backStack.removeAt(backStack.lastIndex)
                     }
                 }
@@ -286,12 +301,39 @@ private fun SignedIn(
                         name = it.name,
                         bodies = bodies,
                         metering = metering,
+                        seen = seenOutbox,
+                        onOpenFiles = { backStack.add(ServitorFiles(it.sid, it.name)) },
                         onReleased = onReleased,
                         onSessionGone = onSessionGone,
                     )
                 } else {
                     ScaffoldScreen(title = it.name) { LoadingState(stringResource(R.string.loading)) }
                 }
+            }
+            entry<ServitorFiles> {
+                // Pop once, and only if this entry is still on top: several paths report a release,
+                // and a delayed one must not pop a session opened since. A release from here pops
+                // the files page and the session behind it.
+                var released by rememberSaveable { mutableStateOf(false) }
+                val onReleased = {
+                    if (!released && backStack.lastOrNull() is ServitorFiles) {
+                        released = true
+                        seenOutbox.forget(it.sid)
+                        downloads.forget(it.sid)
+                        while (backStack.lastOrNull() is ServitorFiles || backStack.lastOrNull() is ServitorSession) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                    }
+                }
+                FilesScreen(
+                    api = servitor,
+                    sid = it.sid,
+                    name = it.name,
+                    seen = seenOutbox,
+                    downloads = downloads,
+                    onReleased = onReleased,
+                    onSessionGone = onSessionGone,
+                )
             }
             entry<Shrink> { ShrinkScreen() }
         },

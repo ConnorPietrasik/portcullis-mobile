@@ -1,0 +1,318 @@
+package top.pietrasik.portcullis.feature.servitor
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
+import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.OnScreenEffect
+import top.pietrasik.portcullis.core.ui.ReadingState
+import top.pietrasik.portcullis.core.ui.RefusalEffect
+import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.core.ui.Slab
+import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
+
+/** One session's files: the outbox the agent wrote, and the inbox the human uploaded. */
+@Composable
+fun FilesScreen(
+    api: ServitorApi,
+    sid: String,
+    name: String,
+    seen: SeenOutbox,
+    downloads: Downloads,
+    onReleased: () -> Unit,
+    onSessionGone: () -> Unit,
+) {
+    val context = LocalContext.current
+    val download = downloads.forSid(context, sid)
+    val downloading = download.busy
+    var chosen by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
+    var attempt by remember(sid) { mutableIntStateOf(0) }
+    var poll by remember(sid) { mutableStateOf(Poll<SessionFileList>()) }
+    var renaming by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
+    var deleting by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
+    var deleteFailed by remember(sid) { mutableStateOf(false) }
+    var renameFailed by remember(sid) { mutableStateOf(false) }
+    var failureText by remember(sid) { mutableStateOf<String?>(null) }
+    var refreshing by remember(sid) { mutableStateOf(false) }
+    // One rename or delete at a time: a second write would answer the first one's screen.
+    var writing by remember(sid) { mutableStateOf(false) }
+    // Bumped on each rename opening, so the dialog's field resets even for the same file.
+    var renameEpoch by remember(sid) { mutableIntStateOf(0) }
+    // One listing fetch at a time: OnScreenEffect, pull-to-refresh and afterWrite all write
+    // `poll` from the same Held, so a second fetch must not run beside the first.
+    val loadMutex = remember(sid) { Mutex() }
+
+    suspend fun load(): Poll<SessionFileList> = loadMutex.withLock {
+        val answer = api.files(sid)
+        poll = answer
+        // A failure may stand a stale cached body: only a fresh answer clears the last
+        // write's failure and counts as seen.
+        if (answer.failure == null) answer.body?.let { listed ->
+            failureText = null
+            deleteFailed = false
+            renameFailed = false
+            seen.markSeen(sid, listed.outbox)
+        }
+        answer
+    }
+
+    OnScreenEffect(api, sid, attempt) { load() }
+    RefusalEffect(poll.failure.isSessionGone, onSessionGone)
+    RefusalEffect(poll.failure.isReleased, onReleased)
+
+    val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                load()
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    suspend fun afterWrite() {
+        // The write landed, so its failure display is spent; load() revalidates under the
+        // same lock, and the caller holds `writing` until this returns.
+        failureText = null
+        deleteFailed = false
+        renameFailed = false
+        val refreshed = load()
+        if (refreshed.failure == null) refreshed.body?.let { listed ->
+            val live = listed.outbox.map { it.addressed }.toSet() + listed.uploads.map { it.addressed }
+            chosen = chosen.intersect(live)
+        }
+    }
+
+    fun rename(addressed: String, to: String) {
+        if (writing) return
+        renaming = null
+        writing = true
+        scope.launch {
+            try {
+                val answer = api.renameFile(sid, addressed, to)
+                when {
+                    answer.body != null -> afterWrite()
+                    answer.failure.isSessionGone -> onSessionGone()
+                    answer.failure.isNoSuchSession -> onReleased()
+                    answer.failure != null -> {
+                        val detail = (answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                        failureText = detail
+                        renameFailed = detail == null
+                    }
+                }
+            } finally {
+                writing = false
+            }
+        }
+    }
+
+    renaming?.let { (addressed, current) ->
+        var typed by remember(renaming, renameEpoch) { mutableStateOf(current) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            confirmButton = {
+                TextButton(
+                    enabled = typed.trim().isNotBlank() && renameTarget(addressed, typed) != addressed,
+                    onClick = { rename(addressed, typed) },
+                ) {
+                    Text(stringResource(R.string.servitor_files_rename))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.servitor_cancel)) }
+            },
+            title = { Text(stringResource(R.string.servitor_files_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    label = { Text(stringResource(R.string.servitor_files_rename_to)) },
+                    singleLine = true,
+                )
+            },
+        )
+    }
+
+    fun delete(addressed: String) {
+        if (writing) return
+        deleting = null
+        writing = true
+        scope.launch {
+            try {
+                val answer = api.deleteFile(sid, addressed)
+                when {
+                    answer.body != null -> afterWrite()
+                    answer.failure.isSessionGone -> onSessionGone()
+                    answer.failure.isNoSuchSession -> onReleased()
+                    answer.failure != null -> {
+                        val detail = (answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                        failureText = detail
+                        deleteFailed = detail == null
+                    }
+                }
+            } finally {
+                writing = false
+            }
+        }
+    }
+
+    deleting?.let { (addressed, displayName) ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            confirmButton = {
+                TextButton(onClick = { delete(addressed) }) { Text(stringResource(R.string.servitor_files_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.servitor_cancel)) }
+            },
+            text = { Text(stringResource(R.string.servitor_files_delete_ask, displayName)) },
+        )
+    }
+
+    fun toggle(addressed: String) {
+        chosen = if (addressed in chosen) chosen - addressed else chosen + addressed
+    }
+
+    fun onDownloadDone(failure: PollFailure?) {
+        when {
+            failure.isSessionGone -> onSessionGone()
+            failure.isNoSuchSession -> onReleased()
+        }
+    }
+
+    ScaffoldScreen(
+        title = name,
+        titleStyle = MaterialTheme.typography.titleMedium,
+        scrollable = true,
+        backdrop = { StoneWall(Modifier.matchParentSize()) },
+        onRefresh = ::refresh,
+        refreshing = refreshing,
+    ) {
+        ReadingState(
+            poll.body,
+            poll.failure?.wording(R.string.servitor_files_unreadable),
+            stringResource(R.string.servitor_files_reading),
+        ) { listed ->
+            if (listed.outbox.isEmpty() && listed.uploads.isEmpty()) {
+                EmptyState(stringResource(R.string.servitor_files_empty))
+            } else {
+                if (listed.outbox.isNotEmpty()) {
+                    FileGroup(stringResource(R.string.servitor_outbox)) {
+                        listed.outbox.forEach { row ->
+                            FileRow(
+                                id = row.addressed,
+                                name = row.fileName,
+                                detail = fileDetail(row.propertySize, row.mime),
+                                chosen = row.addressed in chosen,
+                                downloading = downloading,
+                                onChoose = { toggle(row.addressed) },
+                                onDownload = {
+                                    download.run(row.fileName, row.mime ?: OctetStream, fetch = { api.downloadFile(sid, row.addressed, it) }) { failure, _ -> onDownloadDone(failure) }
+                                },
+                                onRename = { renameEpoch++; renaming = row.addressed to row.path },
+                                onDelete = { deleting = row.addressed to row.fileName },
+                                writing = writing,
+                            )
+                        }
+                    }
+                }
+                if (listed.uploads.isNotEmpty()) {
+                    FileGroup(stringResource(R.string.servitor_inbox)) {
+                        listed.uploads.forEach { row ->
+                            FileRow(
+                                id = row.addressed,
+                                name = row.fileName,
+                                detail = fileDetail(row.propertySize, row.mime),
+                                chosen = row.addressed in chosen,
+                                downloading = downloading,
+                                onChoose = { toggle(row.addressed) },
+                                onDownload = {
+                                    download.run(row.fileName, row.mime, fetch = { api.downloadFile(sid, row.addressed, it) }) { failure, _ -> onDownloadDone(failure) }
+                                },
+                                onRename = { renameEpoch++; renaming = row.addressed to row.name },
+                                onDelete = { deleting = row.addressed to row.fileName },
+                                writing = writing,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (poll.failure != null) {
+            TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
+        }
+        if (chosen.isNotEmpty()) {
+            TextButton(
+                enabled = !downloading,
+                onClick = {
+                    val paths = chosen.toList()
+                    // Keep the selection until the archive lands: a refusal leaves it for a retry.
+                    download.run(ArchiveName, ZipMime, { api.downloadArchive(sid, paths, it) }) { failure, _ ->
+                        if (failure == null && chosen == paths.toSet()) chosen = emptySet()
+                        onDownloadDone(failure)
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.servitor_files_archive, chosen.size))
+            }
+        }
+        download.saved?.let {
+            Text(stringResource(R.string.servitor_files_saved, it), style = MaterialTheme.typography.bodyMedium)
+        }
+        download.failure?.let { failure ->
+            Text(
+                (failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                    ?: stringResource(R.string.servitor_files_download_failed),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        failureText?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (deleteFailed) {
+            Text(stringResource(R.string.servitor_files_delete_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (renameFailed) {
+            Text(stringResource(R.string.servitor_files_rename_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun FileGroup(title: String, content: @Composable () -> Unit) {
+    Slab(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            content()
+        }
+    }
+}

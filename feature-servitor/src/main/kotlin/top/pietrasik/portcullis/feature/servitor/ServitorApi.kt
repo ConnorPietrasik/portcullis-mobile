@@ -2,6 +2,11 @@ package top.pietrasik.portcullis.feature.servitor
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -26,10 +31,17 @@ import top.pietrasik.portcullis.feature.servitor.models.Ok
 import top.pietrasik.portcullis.feature.servitor.models.PromptBody
 import top.pietrasik.portcullis.feature.servitor.models.ReleaseBody
 import top.pietrasik.portcullis.feature.servitor.models.Released
+import top.pietrasik.portcullis.feature.servitor.models.OutboxFile
+import top.pietrasik.portcullis.feature.servitor.models.Removed
+import top.pietrasik.portcullis.feature.servitor.models.RenameBody
+import top.pietrasik.portcullis.feature.servitor.models.Renamed
+import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
+import java.io.OutputStream
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The servitor's endpoints, hand-written as PanelApi's are: a generated client routes a 304 into its
@@ -38,6 +50,12 @@ import java.time.Duration
 class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
 
     private val held = Held<SessionList>()
+
+    /** One Held per session's file listing. */
+    private val fileHeld = ConcurrentHashMap<String, Held<SessionFileList>>()
+
+    /** A stored file's bytes outlast a poll's; the download client waits for them. */
+    private val downloading = api.withReadTimeout(Duration.ofSeconds(DOWNLOADING_SEC))
 
     /** Abort waits out a two-minute settle; release adds a kill and a sweep; a fork aborts a live run first. */
     private val stopping = api.withReadTimeout(Duration.ofSeconds(STOPPING_SEC))
@@ -94,6 +112,82 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
         return api.sse(stream(opening), SilenceMillis, reattach = stream(opening))
     }
 
+    /** The session's files, revalidating: a 304 leaves the last answer standing. */
+    suspend fun files(sid: String): Poll<SessionFileList> {
+        val held = fileHeld.computeIfAbsent(sid) { Held() }
+        val poll = once(held.body) { fetchFiles(sid, held) }
+        // A gone session's listing can never answer again; drop the pair so it is not held for life.
+        if (poll.failure.isNoSuchSession) fileHeld.remove(sid, held)
+        return poll
+    }
+
+    private suspend fun fetchFiles(sid: String, held: Held<SessionFileList>): ApiResponse<SessionFileList> {
+        val wasDelta = held.deltaApplied
+        val response = api.send(
+            held.revalidating(Request.Builder().url(route(sid, FilesRoute))).build(),
+            SessionFileList.serializer(),
+        )
+        held.remember(response)
+        // A 304 after a delta dropped the pair, so re-fetch unconditionally now rather
+        // than leave the delta-applied body standing until the next trigger.
+        return if (response is ApiResponse.NotModified && wasDelta) {
+            api.send(Request.Builder().url(route(sid, FilesRoute)).build(), SessionFileList.serializer())
+                .also { held.remember(it) }
+        } else response
+    }
+
+    /**
+     * Applies a `files_changed` delta to the held listing in place, validator unchanged.
+     * Returns the new listing, or null when nothing is held yet or the frame does not parse:
+     * the next fetch is authoritative either way.
+     */
+    fun applyFilesDelta(sid: String, data: String): SessionFileList? {
+        val held = fileHeld[sid] ?: return null
+        val frame = data.bodyOrNull() ?: return null
+        // Parse the frame before touching the held pair: a frame that does not parse leaves it alone.
+        val (upserts, removed) = runCatching {
+            frame.rows("added") + frame.rows("changed") to frame.removedPaths()
+        }.getOrNull() ?: return null
+        // Nothing moved: leave the pair, and its validator, exactly as held.
+        if (upserts.isEmpty() && removed.isEmpty()) return null
+        return held.apply { current ->
+            val outbox = current.outbox.toMutableList()
+            for (entry in upserts) {
+                val at = outbox.indexOfFirst { it.path == entry.path }
+                if (at >= 0) outbox[at] = entry else outbox += entry
+            }
+            if (removed.isNotEmpty()) outbox.removeAll { it.path in removed }
+            current.copy(outbox = outbox)
+        }
+    }
+
+    /** One file's bytes into [to], addressed as `outbox/<path>` or `uploads/<name>`. */
+    suspend fun downloadFile(sid: String, addressed: String, to: OutputStream): Poll<Unit> =
+        once { downloading.copyTo(Request.Builder().url(fileUrl(sid, addressed)).build(), to) }
+
+    /** Renames or moves one file inside its own area. [to] is a bare name or path within that area. */
+    suspend fun renameFile(sid: String, addressed: String, to: String): Poll<Renamed> =
+        patch(
+            fileUrl(sid, addressed),
+            apiJson.encodeToString(RenameBody.serializer(), RenameBody(renameTarget(addressed, to))),
+            Renamed.serializer(),
+        )
+
+    /** Deletes one file from its own area, addressed as `outbox/<path>` or `uploads/<name>`. */
+    suspend fun deleteFile(sid: String, addressed: String): Poll<Removed> =
+        once { api.send(Request.Builder().url(fileUrl(sid, addressed)).delete().build(), Removed.serializer()) }
+
+    /** A selection's files as one ZIP into [to], one repeated `path=` per addressed entry. */
+    suspend fun downloadArchive(sid: String, addressed: List<String>, to: OutputStream): Poll<Unit> =
+        once {
+            val url = route(sid, FilesRoute, Archive).newBuilder()
+                .apply { addressed.forEach { addQueryParameter(Path, it) } }.build()
+            downloading.copyTo(Request.Builder().url(url).build(), to)
+        }
+
+    private fun fileUrl(sid: String, addressed: String): HttpUrl =
+        root().newBuilder().addPathSegment(sid).addPathSegment(FilesRoute).addPathSegments(addressed).build()
+
     suspend fun prompt(sid: String, text: String): Poll<Disposition> =
         write(route(sid, Prompt), apiJson.encodeToString(PromptBody.serializer(), PromptBody(text)), Disposition.serializer(), writing)
 
@@ -118,15 +212,20 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
     suspend fun answerDialog(sid: String, dialogId: String, body: DialogAnswerBody): Poll<Ok> =
         write(route(sid, DialogsRoute, dialogId, Answer), apiJson.encodeToString(DialogAnswerBody.serializer(), body), Ok.serializer())
 
-    suspend fun release(sid: String, reason: String): Poll<Released> =
-        write(route(sid, Release), apiJson.encodeToString(ReleaseBody.serializer(), ReleaseBody(reason)), Released.serializer(), stopping)
+    suspend fun release(sid: String, reason: String): Poll<Released> {
+        val answer = write(route(sid, Release), apiJson.encodeToString(ReleaseBody.serializer(), ReleaseBody(reason)), Released.serializer(), stopping)
+        // Done, or already gone: the held listing answers nothing ever again.
+        if (answer.body?.done == true || answer.failure.isNoSuchSession) fileHeld.remove(sid)
+        return answer
+    }
 
     private fun get(url: HttpUrl) = Request.Builder().url(url)
 
-    private suspend fun <T> write(url: HttpUrl, json: String?, decode: KSerializer<T>, client: ApiClient = api): Poll<T> {
-        val body = json?.toRequestBody(JSON) ?: RequestBody.EMPTY
-        return once { client.send(Request.Builder().url(url).post(body).build(), decode) }
-    }
+    private suspend fun <T> write(url: HttpUrl, json: String?, decode: KSerializer<T>, client: ApiClient = api): Poll<T> =
+        once { client.send(Request.Builder().url(url).post(json?.toRequestBody(JSON) ?: RequestBody.EMPTY).build(), decode) }
+
+    private suspend fun <T> patch(url: HttpUrl, json: String, decode: KSerializer<T>): Poll<T> =
+        once { api.send(Request.Builder().url(url).patch(json.toRequestBody(JSON)).build(), decode) }
 
     private fun wants(url: HttpUrl, ask: List<String>): HttpUrl =
         ask.fold(url) { carrying, entry -> carrying.newBuilder().addQueryParameter(Want, entry).build() }
@@ -147,12 +246,40 @@ internal const val SilenceMillis = 60_000L
 /** Past abort's two-minute settle wait, with headroom for release's kill and sweep. */
 private const val STOPPING_SEC = 180L
 
+/** A stored file on a metered link can take longer than a write. */
+private const val DOWNLOADING_SEC = 300L
+
+private fun JsonObject.rows(key: String): List<OutboxFile> =
+    when (val raw = this[key]) {
+        null -> emptyList()
+        is JsonArray -> apiJson.decodeFromJsonElement(ListSerializer(OutboxFile.serializer()), raw)
+        else -> throw IllegalArgumentException("$key is not an array")
+    }
+
+private fun JsonObject.removedPaths(): List<String> =
+    when (val raw = this["removed"]) {
+        null -> emptyList()
+        is JsonArray -> raw.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull ?: throw IllegalArgumentException("removed entry is not a string") }
+        else -> throw IllegalArgumentException("removed is not an array")
+    }
+
+/** The `to` a rename sends: trimmed, leading slashes dropped, and prefixed with the source's own area. */
+internal fun renameTarget(addressed: String, to: String): String {
+    val area = addressed.substringBefore('/')
+    val clean = to.trim().trimStart('/')
+    return if (clean.startsWith("$area/")) clean else "$area/$clean"
+}
+
 /** Respawn (up to two attempts) plus the server's 30s prompt RPC. */
 private const val WRITING_SEC = 90L
 
 /** 404: the session is released, so the screen leaves. */
 internal val PollFailure?.isReleased: Boolean
     get() = this is PollFailure.Refused && status == 404
+
+/** A 404 naming the session itself; file-level 404s carry other details. */
+internal val PollFailure?.isNoSuchSession: Boolean
+    get() = this is PollFailure.Refused && status == 404 && detail == "no such session"
 
 /** Done: released, or already free — the server's no-op for a row it had already released. */
 internal val Released.done: Boolean
@@ -182,6 +309,9 @@ private const val FollowUp = "follow-up"
 private const val Fork = "fork"
 private const val Abort = "abort"
 private const val Release = "release"
+private const val FilesRoute = "files"
+private const val Archive = "archive"
+private const val Path = "path"
 private const val DialogsRoute = "dialogs"
 private const val Answer = "answer"
 private val JSON = "application/json".toMediaType()

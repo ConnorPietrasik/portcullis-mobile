@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -46,6 +47,8 @@ fun ScaffoldScreen(
     scrollState: ScrollState? = null,
     backdrop: @Composable BoxScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     require(scrollState == null || scrollable) { "scrollState needs scrollable" }
@@ -54,21 +57,28 @@ fun ScaffoldScreen(
         Surface(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 backdrop()
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding() // Bars, cutout and keyboard.
-                        // Ahead of the scroll, so it stays put as the scroll moves.
-                        .onGloballyPositioned { top.value = it.positionInWindow().y.roundToInt() }
-                        .then(if (scrollable) Modifier.verticalScroll(scrollState ?: rememberScrollState()) else Modifier)
-                        .padding(PaddingValues(horizontal = 24.dp, vertical = 8.dp)), // Insets are above.
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = title, style = titleStyle, modifier = Modifier.weight(1f))
-                        actions()
+                val column: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding() // Bars, cutout and keyboard.
+                            // Ahead of the scroll, so it stays put as the scroll moves.
+                            .onGloballyPositioned { top.value = it.positionInWindow().y.roundToInt() }
+                            .then(if (scrollable) Modifier.verticalScroll(scrollState ?: rememberScrollState()) else Modifier)
+                            .padding(PaddingValues(horizontal = 24.dp, vertical = 8.dp)), // Insets are above.
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = title, style = titleStyle, modifier = Modifier.weight(1f))
+                            actions()
+                        }
+                        body()
                     }
-                    body()
+                }
+                if (onRefresh != null) {
+                    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { column() }
+                } else {
+                    column()
                 }
             }
         }

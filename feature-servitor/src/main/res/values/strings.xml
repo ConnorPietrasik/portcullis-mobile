@@ -21,10 +21,9 @@
     <string name="servitor_abort">Abort</string>
     <string name="servitor_release">Release</string>
     <string name="servitor_release_ask">Release this session? Its slot goes back to the pool and its files and transcript are deleted.</string>
-    <string name="servitor_release_ask_running">Release this session? A run is active and will be stopped, then its slot goes back to the pool and its files and transcript are deleted.</string>
     <string name="servitor_cancel">Cancel</string>
-    <string name="servitor_quarantined">The release was quarantined: %1$s</string>
     <string name="servitor_not_released">The session was not released: %1$s</string>
+    <string name="servitor_not_released_plain">The session was not released.</string>
     <string name="servitor_abort_failed">The run was not stopped.</string>
 
     <string name="servitor_call">call</string>
@@ -44,6 +43,22 @@
     <string name="servitor_copied">Copied.</string>
     <string name="servitor_fork_cancelled">Fork cancelled: nothing changed.</string>
     <string name="servitor_fork_failed">The fork did not happen.</string>
+    <string name="servitor_files">Files</string>
+    <string name="servitor_outbox">Outbox</string>
+    <string name="servitor_inbox">Inbox</string>
+    <string name="servitor_files_reading">Reading the files…</string>
+    <string name="servitor_files_empty">No files yet.</string>
+    <string name="servitor_files_unreadable">Could not read the files.</string>
+    <string name="servitor_files_download">Download</string>
+    <string name="servitor_files_rename">Rename</string>
+    <string name="servitor_files_rename_to">New name or path</string>
+    <string name="servitor_files_rename_failed">The rename did not happen.</string>
+    <string name="servitor_files_delete">Delete</string>
+    <string name="servitor_files_delete_ask">Delete %1$s? This cannot be undone.</string>
+    <string name="servitor_files_delete_failed">The file was not deleted.</string>
+    <string name="servitor_files_archive">Download %1$d as ZIP</string>
+    <string name="servitor_files_saved">Saved to Downloads: %1$s</string>
+    <string name="servitor_files_download_failed">The download did not land.</string>
     <string name="servitor_handoff">Browser needs a human: %1$s</string>
     <string name="servitor_dialogs">Waiting on you</string>
     <string name="servitor_yes">Yes</string>

@@ -32,6 +32,8 @@ import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.servitor.Bodies
+import top.pietrasik.portcullis.feature.servitor.Downloads
+import top.pietrasik.portcullis.feature.servitor.SeenOutbox
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -150,6 +152,14 @@ object AppModule {
     @Provides
     @Singleton
     fun servitor(api: ApiClient): ServitorApi = ServitorApi(api, SERVITOR_API)
+
+    @Provides
+    @Singleton
+    fun seenOutbox(): SeenOutbox = SeenOutbox()
+
+    @Provides
+    @Singleton
+    fun downloads(): Downloads = Downloads()
 
     /** Every routed hostname ends in this, which is the only thing the override matches on. */
     const val DOMAIN = "pietrasik.top"
