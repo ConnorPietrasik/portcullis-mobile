@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +44,7 @@ fun FilesScreen(
     name: String,
     seen: SeenOutbox,
     downloads: Downloads,
+    images: ImageLoader,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -240,6 +242,8 @@ fun FilesScreen(
                                 onRename = { renameEpoch++; renaming = row.addressed to row.path },
                                 onDelete = { deleting = row.addressed to row.fileName },
                                 writing = writing,
+                                thumb = if (row.mime?.startsWith("image/") == true) row.thumbRequest(sid) else null,
+                                images = images,
                             )
                         }
                     }
@@ -260,6 +264,8 @@ fun FilesScreen(
                                 onRename = { renameEpoch++; renaming = row.addressed to row.name },
                                 onDelete = { deleting = row.addressed to row.fileName },
                                 writing = writing,
+                                thumb = if (row.mime.startsWith("image/")) row.thumbRequest(sid) else null,
+                                images = images,
                             )
                         }
                     }

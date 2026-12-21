@@ -331,6 +331,7 @@ private fun SignedIn(
                     name = it.name,
                     seen = seenOutbox,
                     downloads = downloads,
+                    images = images,
                     onReleased = onReleased,
                     onSessionGone = onSessionGone,
                 )

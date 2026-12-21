@@ -3,15 +3,20 @@ package top.pietrasik.portcullis.feature.servitor
 import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -20,19 +25,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +61,6 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.servitor.models.OutboxFile
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.UploadRow
-import java.io.OutputStream
 
 /** The session's files, as last read. A delta replaces the body; a fetch replaces it whole. */
 internal class SessionFiles {
@@ -270,6 +286,8 @@ internal fun FileRow(
     onDelete: () -> Unit,
     downloading: Boolean,
     writing: Boolean = false,
+    thumb: ThumbRequest? = null,
+    images: ImageLoader,
 ) {
     var menuAt by remember(id) { mutableStateOf<Offset?>(null) }
     Box {
@@ -278,7 +296,27 @@ internal fun FileRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Checkbox(checked = chosen, onCheckedChange = { onChoose() })
+            // Thumb in the checkbox's slot; no rendition falls back to the checkbox.
+            if (thumb != null) {
+                val painter = rememberAsyncImagePainter(model = thumb, imageLoader = images)
+                val state by painter.state.collectAsState()
+                val success = state as? AsyncImagePainter.State.Success
+                Box(Modifier.size(ThumbSize)) {
+                    when {
+                        chosen -> FileCheckbox(chosen)
+                        success != null && success.result.image !== NoThumb -> Image(
+                            painter = painter,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                        success != null || state is AsyncImagePainter.State.Error -> FileCheckbox(chosen) // NoThumb, or a real failure.
+                        else -> Unit // Loading: the slot stays reserved until the thumb lands.
+                    }
+                }
+            } else {
+                FileCheckbox(chosen)
+            }
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.bodyMedium)
                 Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -309,8 +347,44 @@ internal fun FileRow(
     }
 }
 
+@Composable
+private fun CheckMark(modifier: Modifier = Modifier) {
+    val checkColor = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier) {
+        drawPath(
+            Path().apply {
+                moveTo(size.width * 0.2f, size.height * 0.55f)
+                lineTo(size.width * 0.42f, size.height * 0.78f)
+                lineTo(size.width * 0.82f, size.height * 0.28f)
+            },
+            color = checkColor,
+            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/** The selection box, sized to the thumb slot so rows line up either way. */
+@Composable
+private fun FileCheckbox(chosen: Boolean) {
+    Box(
+        Modifier.size(ThumbSize)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .border(
+                2.dp,
+                if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                RoundedCornerShape(6.dp),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (chosen) CheckMark(Modifier.size(24.dp))
+    }
+}
+
 internal fun fileDetail(size: Int, mime: String?): String =
     listOfNotNull(size.toString(), mime).joinToString(" · ")
+
+internal val ThumbSize = 40.dp
 
 internal const val OctetStream = "application/octet-stream"
 internal const val ZipMime = "application/zip"

@@ -19,6 +19,7 @@ import mockwebserver3.junit5.StartStop
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -61,13 +62,20 @@ class SessionFeedTest {
         apiJson.decodeFromString(SessionList.serializer(), fixture("sessions"))
     }
 
+    /** Thumb answers, in order, for priming the fetcher's stores before a feed runs. */
+    private val thumbAnswers = ConcurrentLinkedQueue<MockResponse>()
+
+    private lateinit var thumbs: ThumbFetcher
+
     @BeforeEach
     fun setUp() {
-        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"))
+        thumbs = ThumbFetcher(OkHttpClient.Builder().build(), server.url("/"))
+        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"), thumbs)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val target = requireNotNull(request.target)
                 return when {
+                    target.contains("/thumbs/") -> thumbAnswers.poll() ?: MockResponse.Builder().code(500).build()
                     target.startsWith("/api/v1/sessions") -> answerListing()
                     target.startsWith("/api/v1/events") -> refusal?.let { refuse(it) } ?: answerStream()
                     else -> MockResponse.Builder().code(500).build()
@@ -121,6 +129,50 @@ class SessionFeedTest {
         val updates = sessionFeed(api) {}.take(2).toList()
 
         assertEquals(listOf(listed, listed), updates.map { it.body })
+    }
+
+    // A global released frame drops the session's thumbs, and still refetches the list.
+    @Test
+    fun `a global released frame evicts the session's thumbs`() = runTest {
+        thumbAnswers.add(MockResponse.Builder().addHeader("ETag", "\"t1\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        server.takeRequest()
+
+        listingBodies.add(fixture("sessions"))
+        listingBodies.add(fixture("sessions"))
+        streams.add("id: 42\nevent: released\ndata: {\"session_id\":\"s1\",\"detail\":\"closed\",\"ts\":1.0}\n\n")
+
+        sessionFeed(api) {}.take(2).toList()
+
+        thumbAnswers.add(MockResponse.Builder().addHeader("ETag", "\"t2\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        assertNull(takeThumbRequest().headers["If-None-Match"])
+    }
+
+    // A released frame that does not name its session refetches without evicting.
+    @Test
+    fun `a released frame without a session id leaves the thumbs standing`() = runTest {
+        thumbAnswers.add(MockResponse.Builder().addHeader("ETag", "\"t1\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        server.takeRequest()
+
+        listingBodies.add(fixture("sessions"))
+        listingBodies.add(fixture("sessions"))
+        streams.add("id: 42\nevent: released\ndata: not-json\n\n")
+
+        sessionFeed(api) {}.take(2).toList()
+
+        thumbAnswers.add(MockResponse.Builder().addHeader("ETag", "\"t2\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        assertEquals("\"t1\"", takeThumbRequest().headers["If-None-Match"])
+    }
+
+    /** The feed's own requests are still queued ahead of the thumb fetch; take until the thumb one. */
+    private fun takeThumbRequest(): RecordedRequest {
+        while (true) {
+            val request = server.takeRequest()
+            if (requireNotNull(request.target).contains("/thumbs/")) return request
+        }
     }
 
     // The position a gap names is gone, so resuming it would gap again: the feed ends and says why.

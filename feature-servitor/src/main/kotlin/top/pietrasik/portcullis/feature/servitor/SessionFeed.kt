@@ -8,7 +8,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import top.pietrasik.portcullis.core.network.Poll
+import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import java.util.concurrent.atomic.AtomicReference
@@ -50,7 +54,12 @@ fun sessionFeed(api: ServitorApi, onGap: () -> Unit): Flow<Poll<SessionList>> = 
             when (update) {
                 is StreamUpdate.Frame -> when (update.frame.event) {
                     Gap -> signals.trySend(Signal.Gapped)
-                    else -> signals.trySend(Signal.Moved)
+                    // A release names its session, so the signal carries it rather than
+                    // collapsing to a bare move: the list refetches either way, but only
+                    // this one drops the session's thumbs.
+                    else -> signals.trySend(
+                        Signal.Moved(update.frame.event, if (update.frame.event == Released) releasedSessionId(update.frame.data) else null),
+                    )
                 }
 
                 // A refusal stands the list under itself, so one that lands during the first read
@@ -67,16 +76,19 @@ fun sessionFeed(api: ServitorApi, onGap: () -> Unit): Flow<Poll<SessionList>> = 
         fetch()
         listed.complete(Unit)
         while (true) {
-            if (signals.receive() == Signal.Gapped) {
+            val signal = signals.receive()
+            if (signal == Signal.Gapped) {
                 onGap()
                 break
             }
+            if (signal is Signal.Moved && signal.event == Released) signal.sessionId?.let(api::evictThumbs)
             delay(RefetchWindowMillis)
             // What the window covered is in the fetch below; a gap found in the drain still ends it.
             var gapped = false
             while (!gapped) {
-                val signal = signals.tryReceive().getOrNull() ?: break
-                gapped = signal == Signal.Gapped
+                val drained = signals.tryReceive().getOrNull() ?: break
+                if (drained is Signal.Moved && drained.event == Released) drained.sessionId?.let(api::evictThumbs)
+                gapped = drained == Signal.Gapped
             }
             if (gapped) {
                 onGap()
@@ -92,11 +104,19 @@ fun sessionFeed(api: ServitorApi, onGap: () -> Unit): Flow<Poll<SessionList>> = 
     }
 }
 
-/** What a frame says: the list moved, or the position it names is gone. */
+/** What a frame says: the list moved (carrying the frame's event and, for a release, its session), or the position it names is gone. */
 private sealed interface Signal {
-    data object Moved : Signal
+    data class Moved(val event: String?, val sessionId: String?) : Signal
     data object Gapped : Signal
 }
+
+/** The session a global `released` frame names, or null when the frame does not say. */
+private fun releasedSessionId(data: String): String? = runCatching {
+    (apiJson.parseToJsonElement(data) as? JsonObject)?.get("session_id")
+        ?.let { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull }
+}.getOrNull()
+
+private const val Released = "released"
 
 /**
  * Long enough to swallow the burst one update produces, short enough that the list is never a window

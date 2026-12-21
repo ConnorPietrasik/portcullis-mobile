@@ -35,6 +35,7 @@ import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
+import top.pietrasik.portcullis.feature.servitor.ThumbFetcher
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -125,18 +126,20 @@ object AppModule {
     @Singleton
     fun api(http: OkHttpClient): ApiClient = ApiClient(http)
 
-    /**
-     * Coil over the one client, so an artifact answers with the same session and DNS override as the
-     * call that named it.
-     *
-     * Artifacts are immutable — written once, then GC'd — so Coil caching every response it fetches
-     * is right here and revalidating would cost a round trip to learn nothing.
-     */
     @Provides
     @Singleton
-    fun imageLoader(http: OkHttpClient, @ApplicationContext context: Context): ImageLoader =
+    fun thumbs(http: OkHttpClient): ThumbFetcher = ThumbFetcher(http, SERVITOR_API)
+
+    // Coil over the one client. Thumbs sit ahead of OkHttp and revalidate by ETag.
+    @Provides
+    @Singleton
+    fun imageLoader(http: OkHttpClient, @ApplicationContext context: Context, thumbs: ThumbFetcher): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .components {
+                add(thumbs.keyer)
+                add(thumbs)
+                add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+            }
             .build()
 
     @OptIn(UnstableApi::class)
@@ -151,7 +154,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun servitor(api: ApiClient): ServitorApi = ServitorApi(api, SERVITOR_API)
+    fun servitor(api: ApiClient, thumbs: ThumbFetcher): ServitorApi = ServitorApi(api, SERVITOR_API, thumbs)
 
     @Provides
     @Singleton

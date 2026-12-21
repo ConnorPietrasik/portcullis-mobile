@@ -80,7 +80,7 @@ class SessionDetailTest {
 
     @BeforeEach
     fun setUp() {
-        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"))
+        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"), ThumbFetcher(OkHttpClient.Builder().build(), server.url("/")))
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val target = requireNotNull(request.target)

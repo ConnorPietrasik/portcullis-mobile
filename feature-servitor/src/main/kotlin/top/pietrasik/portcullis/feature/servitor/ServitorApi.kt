@@ -47,7 +47,11 @@ import java.util.concurrent.ConcurrentHashMap
  * The servitor's endpoints, hand-written as PanelApi's are: a generated client routes a 304 into its
  * error branch, and servitor answers 304 on the listings.
  */
-class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
+class ServitorApi(
+    private val api: ApiClient,
+    private val base: HttpUrl,
+    private val thumbs: ThumbFetcher,
+) {
 
     private val held = Held<SessionList>()
 
@@ -116,8 +120,11 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
     suspend fun files(sid: String): Poll<SessionFileList> {
         val held = fileHeld.computeIfAbsent(sid) { Held() }
         val poll = once(held.body) { fetchFiles(sid, held) }
-        // A gone session's listing can never answer again; drop the pair so it is not held for life.
-        if (poll.failure.isNoSuchSession) fileHeld.remove(sid, held)
+        // A gone session's listing can never answer again; drop the pair and its thumbs.
+        if (poll.failure.isNoSuchSession) {
+            fileHeld.remove(sid, held)
+            thumbs.evict(sid)
+        }
         return poll
     }
 
@@ -156,7 +163,10 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
                 val at = outbox.indexOfFirst { it.path == entry.path }
                 if (at >= 0) outbox[at] = entry else outbox += entry
             }
-            if (removed.isNotEmpty()) outbox.removeAll { it.path in removed }
+            if (removed.isNotEmpty()) {
+                outbox.removeAll { it.path in removed }
+                removed.forEach { thumbs.evictFile(sid, "outbox/$it") }
+            }
             current.copy(outbox = outbox)
         }
     }
@@ -166,16 +176,24 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
         once { downloading.copyTo(Request.Builder().url(fileUrl(sid, addressed)).build(), to) }
 
     /** Renames or moves one file inside its own area. [to] is a bare name or path within that area. */
-    suspend fun renameFile(sid: String, addressed: String, to: String): Poll<Renamed> =
-        patch(
+    suspend fun renameFile(sid: String, addressed: String, to: String): Poll<Renamed> {
+        val answer = patch(
             fileUrl(sid, addressed),
             apiJson.encodeToString(RenameBody.serializer(), RenameBody(renameTarget(addressed, to))),
             Renamed.serializer(),
         )
+        if (answer.body != null) thumbs.evictFile(sid, addressed)
+        else if (answer.failure.isNoSuchSession) thumbs.evict(sid)
+        return answer
+    }
 
     /** Deletes one file from its own area, addressed as `outbox/<path>` or `uploads/<name>`. */
-    suspend fun deleteFile(sid: String, addressed: String): Poll<Removed> =
-        once { api.send(Request.Builder().url(fileUrl(sid, addressed)).delete().build(), Removed.serializer()) }
+    suspend fun deleteFile(sid: String, addressed: String): Poll<Removed> {
+        val answer = once { api.send(Request.Builder().url(fileUrl(sid, addressed)).delete().build(), Removed.serializer()) }
+        if (answer.body != null) thumbs.evictFile(sid, addressed)
+        else if (answer.failure.isNoSuchSession) thumbs.evict(sid)
+        return answer
+    }
 
     /** A selection's files as one ZIP into [to], one repeated `path=` per addressed entry. */
     suspend fun downloadArchive(sid: String, addressed: List<String>, to: OutputStream): Poll<Unit> =
@@ -214,10 +232,16 @@ class ServitorApi(private val api: ApiClient, private val base: HttpUrl) {
 
     suspend fun release(sid: String, reason: String): Poll<Released> {
         val answer = write(route(sid, Release), apiJson.encodeToString(ReleaseBody.serializer(), ReleaseBody(reason)), Released.serializer(), stopping)
-        // Done, or already gone: the held listing answers nothing ever again.
-        if (answer.body?.done == true || answer.failure.isNoSuchSession) fileHeld.remove(sid)
+        // Done, or already gone: the held listing and the session's thumbs answer nothing ever again.
+        if (answer.body?.done == true || answer.failure.isNoSuchSession) {
+            fileHeld.remove(sid)
+            thumbs.evict(sid)
+        }
         return answer
     }
+
+    /** Drops a released session's thumbs. */
+    internal fun evictThumbs(sid: String) = thumbs.evict(sid)
 
     private fun get(url: HttpUrl) = Request.Builder().url(url)
 

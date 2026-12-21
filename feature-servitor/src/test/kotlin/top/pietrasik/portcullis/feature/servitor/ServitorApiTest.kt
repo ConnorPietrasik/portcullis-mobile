@@ -29,9 +29,12 @@ class ServitorApiTest {
 
     private lateinit var api: ServitorApi
 
+    private lateinit var thumbs: ThumbFetcher
+
     @BeforeEach
     fun setUp() {
-        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"))
+        thumbs = ThumbFetcher(OkHttpClient.Builder().build(), server.url("/"))
+        api = ServitorApi(ApiClient(OkHttpClient.Builder().build()), server.url("/"), thumbs)
     }
 
     private fun fixture(name: String): String =
@@ -469,6 +472,67 @@ class ServitorApiTest {
         server.takeRequest()
         server.enqueue(MockResponse.Builder().addHeader("ETag", "\"files-8\"").body(fixture("files")).build())
         api.files("s2")
+        assertNull(server.takeRequest().headers["If-None-Match"])
+    }
+
+    // A release that is done evicts the session's thumbs; one that is not leaves them standing.
+    @Test
+    fun `a release that is done evicts the session's thumbs`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t1\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().body("""{"released":true,"quarantined":false,"errors":[],"config_pruned":[]}""").build())
+        api.release("s1", "closed from the phone")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t2\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        assertNull(server.takeRequest().headers["If-None-Match"])
+
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t3\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s2", "outbox/a.png", "v1"))
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().body("""{"released":false,"quarantined":true,"errors":["sweep not verified clean"],"config_pruned":[]}""").build())
+        api.release("s2", "closed from the phone")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t4\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s2", "outbox/a.png", "v1"))
+        assertEquals("\"t3\"", server.takeRequest().headers["If-None-Match"])
+    }
+
+    // A listing that names the session gone evicts its thumbs, as a release does.
+    @Test
+    fun `a gone session's listing evicts its thumbs`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t1\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such session"}""").build())
+        api.files("s1")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t2\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        assertNull(server.takeRequest().headers["If-None-Match"])
+    }
+
+    // A rename or delete that lands evicts the old addressed thumb, not the session's.
+    @Test
+    fun `a rename or delete that lands evicts the old thumb`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t1\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t2\"").body("jpeg").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/b.png", "v1"))
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().body("""{"from":"a.png","to":"a2.png","size":1}""").build())
+        api.renameFile("s1", "outbox/a.png", "a2.png")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t3\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/a.png", "v1"))
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"outbox/b.png","size":1}""").build())
+        api.deleteFile("s1", "outbox/b.png")
+        server.takeRequest()
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"t4\"").body("jpeg-two").build())
+        thumbs.fetchBytes(ThumbRequest("s1", "outbox/b.png", "v1"))
         assertNull(server.takeRequest().headers["If-None-Match"])
     }
 
