@@ -3,6 +3,8 @@ package top.pietrasik.portcullis.feature.servitor
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,6 +18,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
@@ -38,6 +41,7 @@ fun ServitorScreen(
     seen: SeenOutbox,
     downloads: Downloads,
     onOpen: (SessionRow) -> Unit,
+    onOpenShelves: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
     // Nothing here polls: the stream says when the list moved, and these two counters restart the
@@ -98,6 +102,15 @@ fun ServitorScreen(
         title = stringResource(R.string.servitor_title),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
+        actions = {
+            IconButton(onClick = onOpenShelves) {
+                Icon(
+                    painterResource(R.drawable.ic_library),
+                    contentDescription = stringResource(R.string.servitor_kept_files),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
     ) {
         ReadingState(poll.body, poll.failure?.wording(R.string.servitor_unreadable), stringResource(R.string.servitor_reading)) { listed ->
             if (listed.sessions.isEmpty()) EmptyState(stringResource(R.string.servitor_empty))

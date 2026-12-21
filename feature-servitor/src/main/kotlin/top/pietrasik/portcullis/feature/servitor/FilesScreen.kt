@@ -56,14 +56,20 @@ fun FilesScreen(
     var poll by remember(sid) { mutableStateOf(Poll<SessionFileList>()) }
     var renaming by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
     var deleting by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
+    var storing by remember(sid) { mutableStateOf<Storing?>(null) }
     var deleteFailed by remember(sid) { mutableStateOf(false) }
     var renameFailed by remember(sid) { mutableStateOf(false) }
+    var keepFailed by remember(sid) { mutableStateOf(false) }
+    var libFailed by remember(sid) { mutableStateOf(false) }
+    var storedNote by remember(sid) { mutableStateOf<Pair<Int, String>?>(null) }
     var failureText by remember(sid) { mutableStateOf<String?>(null) }
     var refreshing by remember(sid) { mutableStateOf(false) }
     // One rename or delete at a time: a second write would answer the first one's screen.
     var writing by remember(sid) { mutableStateOf(false) }
     // Bumped on each rename opening, so the dialog's field resets even for the same file.
     var renameEpoch by remember(sid) { mutableIntStateOf(0) }
+    // Bumped on each keep / save-to-lib opening, for the same reason.
+    var storeEpoch by remember(sid) { mutableIntStateOf(0) }
     // One listing fetch at a time: OnScreenEffect, pull-to-refresh and afterWrite all write
     // `poll` from the same Held, so a second fetch must not run beside the first.
     val loadMutex = remember(sid) { Mutex() }
@@ -77,6 +83,8 @@ fun FilesScreen(
             failureText = null
             deleteFailed = false
             renameFailed = false
+            keepFailed = false
+            libFailed = false
             seen.markSeen(sid, listed.outbox)
         }
         answer
@@ -103,9 +111,12 @@ fun FilesScreen(
     suspend fun afterWrite() {
         // The write landed, so its failure display is spent; load() revalidates under the
         // same lock, and the caller holds `writing` until this returns.
+        storedNote = null
         failureText = null
         deleteFailed = false
         renameFailed = false
+        keepFailed = false
+        libFailed = false
         val refreshed = load()
         if (refreshed.failure == null) refreshed.body?.let { listed ->
             val live = listed.outbox.map { it.addressed }.toSet() + listed.uploads.map { it.addressed }
@@ -186,6 +197,65 @@ fun FilesScreen(
         }
     }
 
+    // Keeping or saving leaves the source file where it is, so a landed write needs no
+    // re-list here; the shelf's Held revalidates on its next open.
+    fun store(addressed: String, current: String, toLib: Boolean, typed: String) {
+        if (writing) return
+        storing = null
+        storedNote = null
+        writing = true
+        val asName = typed.trim().takeIf { it.isNotEmpty() && it != current }
+        scope.launch {
+            try {
+                val answer = if (toLib) api.saveToLib(sid, addressed, asName) else api.keepFile(sid, addressed, asName)
+                when {
+                    answer.body != null -> {
+                        failureText = null
+                        keepFailed = false
+                        libFailed = false
+                        // The server disambiguates on collision, so the landed path is the answer's, not the typed one.
+                        answer.body?.let {
+                            storedNote = (if (toLib) R.string.servitor_saved_to_lib_as else R.string.servitor_kept_as) to it.path
+                        }
+                    }
+                    answer.failure.isSessionGone -> onSessionGone()
+                    answer.failure.isNoSuchSession -> onReleased()
+                    answer.failure != null -> {
+                        val detail = (answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                        failureText = detail
+                        if (toLib) libFailed = detail == null else keepFailed = detail == null
+                    }
+                }
+            } finally {
+                writing = false
+            }
+        }
+    }
+
+    storing?.let { pending ->
+        var typed by remember(pending, storeEpoch) { mutableStateOf(pending.current) }
+        AlertDialog(
+            onDismissRequest = { storing = null },
+            confirmButton = {
+                TextButton(onClick = { store(pending.addressed, pending.current, pending.toLib, typed) }) {
+                    Text(stringResource(if (pending.toLib) R.string.servitor_save_to_lib else R.string.servitor_keep))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { storing = null }) { Text(stringResource(R.string.servitor_cancel)) }
+            },
+            title = { Text(stringResource(if (pending.toLib) R.string.servitor_save_to_lib else R.string.servitor_keep)) },
+            text = {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    label = { Text(stringResource(R.string.servitor_files_rename_to)) },
+                    singleLine = true,
+                )
+            },
+        )
+    }
+
     deleting?.let { (addressed, displayName) ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -241,6 +311,8 @@ fun FilesScreen(
                                 },
                                 onRename = { renameEpoch++; renaming = row.addressed to row.path },
                                 onDelete = { deleting = row.addressed to row.fileName },
+                                onKeep = { storeEpoch++; storing = Storing(row.addressed, row.path, toLib = false) },
+                                onSaveToLib = { storeEpoch++; storing = Storing(row.addressed, row.path, toLib = true) },
                                 writing = writing,
                                 thumb = if (row.mime?.startsWith("image/") == true) row.thumbRequest(sid) else null,
                                 images = images,
@@ -263,6 +335,8 @@ fun FilesScreen(
                                 },
                                 onRename = { renameEpoch++; renaming = row.addressed to row.name },
                                 onDelete = { deleting = row.addressed to row.fileName },
+                                onKeep = { storeEpoch++; storing = Storing(row.addressed, row.name, toLib = false) },
+                                onSaveToLib = { storeEpoch++; storing = Storing(row.addressed, row.name, toLib = true) },
                                 writing = writing,
                                 thumb = if (row.mime.startsWith("image/")) row.thumbRequest(sid) else null,
                                 images = images,
@@ -310,8 +384,20 @@ fun FilesScreen(
         if (renameFailed) {
             Text(stringResource(R.string.servitor_files_rename_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
+        if (keepFailed) {
+            Text(stringResource(R.string.servitor_keep_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (libFailed) {
+            Text(stringResource(R.string.servitor_lib_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        storedNote?.let { (res, landed) ->
+            Text(stringResource(res, landed), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
+
+/** A keep or a save-to-lib awaiting its name: the source address, its own name, and the shelf. */
+private data class Storing(val addressed: String, val current: String, val toLib: Boolean)
 
 @Composable
 private fun FileGroup(title: String, content: @Composable () -> Unit) {

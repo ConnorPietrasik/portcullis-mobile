@@ -53,6 +53,7 @@ import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import top.pietrasik.portcullis.feature.servitor.FilesScreen
+import top.pietrasik.portcullis.feature.servitor.ShelvesScreen
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
 import top.pietrasik.portcullis.feature.servitor.SessionScreen
 import javax.inject.Inject
@@ -279,6 +280,7 @@ private fun SignedIn(
                     seen = seenOutbox,
                     downloads = downloads,
                     onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
+                    onOpenShelves = { backStack.add(ServitorShelves) },
                     onSessionGone = onSessionGone,
                 )
             }
@@ -333,6 +335,13 @@ private fun SignedIn(
                     downloads = downloads,
                     images = images,
                     onReleased = onReleased,
+                    onSessionGone = onSessionGone,
+                )
+            }
+            entry<ServitorShelves> {
+                ShelvesScreen(
+                    api = servitor,
+                    downloads = downloads,
                     onSessionGone = onSessionGone,
                 )
             }

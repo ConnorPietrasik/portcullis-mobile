@@ -279,6 +279,94 @@ class ServitorApiTest {
         assertEquals("outbox/a.md", removed.deleted)
     }
 
+    // The keep shelf revalidates like the file listing, and a 304 leaves it standing.
+    @Test
+    fun `the keep shelf revalidates, and a 304 leaves it standing`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("ETag", "\"keep-7\"").body(
+                """{"keep":[{"path":"notes/report.md","size":5,"mtime":1797051234.5,"sha256":"abc","mime":"text/markdown"}]}"""
+            ).build(),
+        )
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.kept()
+        val second = api.kept()
+
+        assertEquals("/api/v1/files", server.takeRequest().target)
+        assertEquals("\"keep-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+        assertEquals(listOf("notes/report.md"), requireNotNull(first.body).keep.map { it.path })
+    }
+
+    // The library shelf revalidates on its own Held, apart from the keep shelf's.
+    @Test
+    fun `the lib shelf revalidates, and a 304 leaves it standing`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("ETag", "\"lib-7\"").body(
+                """{"lib":[{"path":"photos/a.jpg","size":42,"mtime":1797051234.5,"sha256":"def","mime":"image/jpeg"}]}"""
+            ).build(),
+        )
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.lib()
+        val second = api.lib()
+
+        assertEquals("/api/v1/files/lib", server.takeRequest().target)
+        assertEquals("\"lib-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+        assertEquals(listOf("photos/a.jpg"), requireNotNull(first.body).lib.map { it.path })
+    }
+
+    // A keep or a save sends the addressed path, and `as_name` rides only when one was typed.
+    @Test
+    fun `a keep and a save post the addressed path, with as_name only when given`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"path":"s1/a.md","sha256":"abc","size":5,"mtime":1797051234.5,"mime":"text/markdown","ts":1797051234.5}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"path":"s1/final-report.md","sha256":"abc","size":5,"mtime":1797051234.5,"mime":"text/markdown","ts":1797051234.5}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"path":"shot.png","sha256":"def","size":42,"mtime":1797051234.5,"mime":"image/png","ts":1797051234.5}""").build())
+
+        assertEquals("s1/a.md", requireNotNull(api.keepFile("s1", "outbox/a.md").body).path)
+        assertEquals("s1/final-report.md", requireNotNull(api.keepFile("s1", "outbox/notes/report.md", "final-report.md").body).path)
+        assertEquals("shot.png", requireNotNull(api.saveToLib("s1", "uploads/shot.png").body).path)
+
+        val keep = server.takeRequest()
+        assertEquals("POST", keep.method)
+        assertEquals("/api/v1/sessions/s1/files/keep", keep.target)
+        assertEquals("""{"path":"outbox/a.md"}""", requireNotNull(keep.body).utf8())
+        val renamed = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/files/keep", renamed.target)
+        assertEquals("""{"path":"outbox/notes/report.md","as_name":"final-report.md"}""", requireNotNull(renamed.body).utf8())
+        val saved = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/files/lib", saved.target)
+        assertEquals("""{"path":"uploads/shot.png"}""", requireNotNull(saved.body).utf8())
+    }
+
+    // A shelf row's `path` is used as-is, under its shelf, for download and delete alike.
+    @Test
+    fun `a shelf download and delete address the row's path as-is`() = runTest {
+        server.enqueue(MockResponse.Builder().body("kept-bytes").build())
+        server.enqueue(MockResponse.Builder().body("lib-bytes").build())
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"keep/notes/report.md","size":5}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"lib/photos/a.jpg","size":42}""").build())
+
+        val kept = java.io.ByteArrayOutputStream()
+        assertNull(api.downloadKept("notes/report.md", kept).failure)
+        val lib = java.io.ByteArrayOutputStream()
+        assertNull(api.downloadLib("photos/a.jpg", lib).failure)
+        assertEquals("keep/notes/report.md", requireNotNull(api.deleteKept("notes/report.md").body).deleted)
+        assertEquals("lib/photos/a.jpg", requireNotNull(api.deleteLib("photos/a.jpg").body).deleted)
+
+        assertEquals("/api/v1/files/keep/notes/report.md", server.takeRequest().target)
+        assertEquals("kept-bytes", kept.toString())
+        assertEquals("/api/v1/files/lib/photos/a.jpg", server.takeRequest().target)
+        assertEquals("lib-bytes", lib.toString())
+        val unkeep = server.takeRequest()
+        assertEquals("DELETE", unkeep.method)
+        assertEquals("/api/v1/files/keep/notes/report.md", unkeep.target)
+        assertEquals("/api/v1/files/lib/photos/a.jpg", server.takeRequest().target)
+    }
+
     @Test
     fun `the stream is opened at the head`() = runTest {
         server.enqueue(

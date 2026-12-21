@@ -58,6 +58,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.feature.servitor.models.KeepRow
+import top.pietrasik.portcullis.feature.servitor.models.LibRow
 import top.pietrasik.portcullis.feature.servitor.models.OutboxFile
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.UploadRow
@@ -88,6 +90,10 @@ internal val UploadRow.addressed: String get() = "uploads/$name"
 internal val OutboxFile.fileName: String get() = path.substringAfterLast('/')
 
 internal val UploadRow.fileName: String get() = name.substringAfterLast('/')
+
+internal val KeepRow.fileName: String get() = path.substringAfterLast('/')
+
+internal val LibRow.fileName: String get() = path.substringAfterLast('/')
 
 /** Outbox versions the human has seen, per session. */
 class SeenOutbox {
@@ -144,6 +150,12 @@ class Downloads {
 
     fun forSid(context: Context, sid: String): FileDownload =
         bySid.getOrPut(sid) { FileDownload(context.applicationContext) }
+
+    /** The shelves have no session: one download holder for both. */
+    fun forShelf(context: Context): FileDownload =
+        shelf ?: FileDownload(context.applicationContext).also { shelf = it }
+
+    private var shelf: FileDownload? = null
 
     /** Drops a released session's download state. A download already running keeps its own
      * scope and lands on its own; the next [forSid] starts fresh. */
@@ -284,6 +296,8 @@ internal fun FileRow(
     onDownload: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onKeep: () -> Unit,
+    onSaveToLib: () -> Unit,
     downloading: Boolean,
     writing: Boolean = false,
     thumb: ThumbRequest? = null,
@@ -340,6 +354,16 @@ internal fun FileRow(
                         text = { Text(stringResource(R.string.servitor_files_delete), color = MaterialTheme.colorScheme.error) },
                         enabled = !downloading && !writing,
                         onClick = { menuAt = null; onDelete() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.servitor_keep)) },
+                        enabled = !downloading && !writing,
+                        onClick = { menuAt = null; onKeep() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.servitor_save_to_lib)) },
+                        enabled = !downloading && !writing,
+                        onClick = { menuAt = null; onSaveToLib() },
                     )
                 }
             }

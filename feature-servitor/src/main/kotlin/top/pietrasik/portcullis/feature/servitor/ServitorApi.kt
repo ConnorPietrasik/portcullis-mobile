@@ -26,6 +26,9 @@ import top.pietrasik.portcullis.feature.servitor.models.Dialogs
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
 import top.pietrasik.portcullis.feature.servitor.models.ForkBody
 import top.pietrasik.portcullis.feature.servitor.models.Forked
+import top.pietrasik.portcullis.feature.servitor.models.KeepBody
+import top.pietrasik.portcullis.feature.servitor.models.Kept
+import top.pietrasik.portcullis.feature.servitor.models.Lib
 import top.pietrasik.portcullis.feature.servitor.models.Messages
 import top.pietrasik.portcullis.feature.servitor.models.Ok
 import top.pietrasik.portcullis.feature.servitor.models.PromptBody
@@ -39,6 +42,7 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
+import top.pietrasik.portcullis.feature.servitor.models.StoredRow
 import java.io.OutputStream
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -57,6 +61,10 @@ class ServitorApi(
 
     /** One Held per session's file listing. */
     private val fileHeld = ConcurrentHashMap<String, Held<SessionFileList>>()
+
+    /** One Held each for the two shelves: `GET /files` and `GET /files/lib`. */
+    private val keepHeld = Held<Kept>()
+    private val libHeld = Held<Lib>()
 
     /** A stored file's bytes outlast a poll's; the download client waits for them. */
     private val downloading = api.withReadTimeout(Duration.ofSeconds(DOWNLOADING_SEC))
@@ -206,6 +214,61 @@ class ServitorApi(
     private fun fileUrl(sid: String, addressed: String): HttpUrl =
         root().newBuilder().addPathSegment(sid).addPathSegment(FilesRoute).addPathSegments(addressed).build()
 
+    /** The keep shelf, revalidating: a 304 leaves the last answer standing. */
+    suspend fun kept(): Poll<Kept> = once(keepHeld.body) { fetchKept() }
+
+    private suspend fun fetchKept(): ApiResponse<Kept> =
+        api.send(keepHeld.revalidating(Request.Builder().url(shelfRoot())).build(), Kept.serializer())
+            .also { keepHeld.remember(it) }
+
+    /** The library shelf, revalidating: a 304 leaves the last answer standing. */
+    suspend fun lib(): Poll<Lib> = once(libHeld.body) { fetchLib() }
+
+    private suspend fun fetchLib(): ApiResponse<Lib> =
+        api.send(libHeld.revalidating(Request.Builder().url(libShelfUrl())).build(), Lib.serializer())
+            .also { libHeld.remember(it) }
+
+    /** Keeps [addressed] past the session. [asName] null keeps the source's own name. */
+    suspend fun keepFile(sid: String, addressed: String, asName: String? = null): Poll<StoredRow> =
+        write(
+            route(sid, FilesRoute, Keep),
+            apiJson.encodeToString(KeepBody.serializer(), KeepBody(addressed, asName)),
+            StoredRow.serializer(),
+            writing,
+        )
+
+    /** Saves [addressed] into the shared library. [asName] null keeps the source's own name. */
+    suspend fun saveToLib(sid: String, addressed: String, asName: String? = null): Poll<StoredRow> =
+        write(
+            route(sid, FilesRoute, LibRoute),
+            apiJson.encodeToString(KeepBody.serializer(), KeepBody(addressed, asName)),
+            StoredRow.serializer(),
+            writing,
+        )
+
+    /** One kept file's bytes into [to], addressed by the shelf row's `path`, as-is. */
+    suspend fun downloadKept(path: String, to: OutputStream): Poll<Unit> =
+        once { downloading.copyTo(Request.Builder().url(shelfUrl(Keep, path)).build(), to) }
+
+    /** One library file's bytes into [to], addressed by the shelf row's `path`, as-is. */
+    suspend fun downloadLib(path: String, to: OutputStream): Poll<Unit> =
+        once { downloading.copyTo(Request.Builder().url(shelfUrl(LibRoute, path)).build(), to) }
+
+    /** Un-keeps [path]: the only way kept bytes are ever removed. */
+    suspend fun deleteKept(path: String): Poll<Removed> =
+        once { api.send(Request.Builder().url(shelfUrl(Keep, path)).delete().build(), Removed.serializer()) }
+
+    /** Deletes [path] from the library; a repo-pushed file re-lands on the next sync. */
+    suspend fun deleteLib(path: String): Poll<Removed> =
+        once { api.send(Request.Builder().url(shelfUrl(LibRoute, path)).delete().build(), Removed.serializer()) }
+
+    private fun shelfUrl(shelf: String, path: String): HttpUrl =
+        shelfRoot().newBuilder().addPathSegment(shelf).addPathSegments(path).build()
+
+    private fun libShelfUrl(): HttpUrl = shelfRoot().newBuilder().addPathSegment(LibRoute).build()
+
+    private fun shelfRoot() = requireNotNull(base.resolve(Files)) { "servitor base must be absolute: $base" }
+
     suspend fun prompt(sid: String, text: String): Poll<Disposition> =
         write(route(sid, Prompt), apiJson.encodeToString(PromptBody.serializer(), PromptBody(text)), Disposition.serializer(), writing)
 
@@ -324,6 +387,7 @@ private val Quiet = setOf("handled", Idle)
 private const val Accept = "Accept"
 private const val EventStream = "text/event-stream"
 private const val Sessions = "api/v1/sessions"
+private const val Files = "api/v1/files"
 private const val Head = "head=1"
 private const val Want = "want"
 private const val After = "after"
@@ -334,6 +398,8 @@ private const val Fork = "fork"
 private const val Abort = "abort"
 private const val Release = "release"
 private const val FilesRoute = "files"
+private const val Keep = "keep"
+private const val LibRoute = "lib"
 private const val Archive = "archive"
 private const val Path = "path"
 private const val DialogsRoute = "dialogs"
