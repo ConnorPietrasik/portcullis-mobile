@@ -104,4 +104,26 @@
     <string name="servitor_yes">Yes</string>
     <string name="servitor_no">No</string>
     <string name="servitor_submit">Submit</string>
+    <string name="servitor_upload">Upload</string>
+    <plurals name="servitor_upload_unreadable">
+        <item quantity="one">One picked file could not be read.</item>
+        <item quantity="other">%1$d picked files could not be read.</item>
+    </plurals>
+    <string name="servitor_upload_name_title">Name the files</string>
+    <string name="servitor_upload_default_all">Default all</string>
+    <string name="servitor_upload_next">Next</string>
+    <string name="servitor_upload_confirm_title">Upload these files?</string>
+    <string name="servitor_upload_metered_warning">On cellular, and over 1 MiB: this uses metered data.</string>
+    <string name="servitor_upload_shrink">Shrink</string>
+    <string name="servitor_upload_shrink_failed">Could not shrink.</string>
+    <string name="servitor_upload_shrinking">Shrinking…</string>
+    <string name="servitor_upload_shrunk">Shrunk</string>
+    <string name="servitor_upload_shrunk_size">%1$s (was %2$s)</string>
+    <string name="servitor_upload_sending">%1$s of %2$s</string>
+    <string name="servitor_upload_queued">Queued</string>
+    <string name="servitor_upload_done">Uploaded as %1$s</string>
+    <string name="servitor_upload_done_unknown">Uploaded.</string>
+    <string name="servitor_upload_failed">The upload did not land.</string>
+    <string name="servitor_upload_cancelled">Cancelled</string>
+    <string name="servitor_upload_clear">Clear</string>
 </resources>

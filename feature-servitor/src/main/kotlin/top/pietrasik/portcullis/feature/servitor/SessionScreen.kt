@@ -27,6 +27,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -96,10 +99,12 @@ fun SessionScreen(
     bodies: Bodies,
     metering: NetworkMetering,
     seen: SeenOutbox,
+    uploads: Uploads,
     onOpenFiles: () -> Unit,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
+    val uploadPicker = remember(sid) { UploadPickerState() }
     val link by metering.metering.collectAsState()
     val panels = remember(sid) { Panels() }
     val fold = remember(sid) { Fold() }
@@ -301,6 +306,18 @@ fun SessionScreen(
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.clickable { dismiss() })
         }
         DialogCard(dialogs, answering, forking || stopping, ::answer)
+        val uploadManager = uploads.forSid(sid)
+        UploadProgress(uploadManager, api, sid)
+        UploadPicker(
+            api, sid, uploadManager, metering, uploadPicker,
+            onUploaded = {},
+            onUploadFailure = { failure ->
+                when {
+                    failure.isSessionGone -> onSessionGone()
+                    failure.isNoSuchSession -> onReleased()
+                }
+            },
+        )
         Composer(
             api = api,
             sid = sid,
@@ -314,6 +331,7 @@ fun SessionScreen(
             onReleased = onReleased,
             // Said at once, so a `message_start` echo dedups against it; frames own `running`
             // from the answer on and correct a wrong guess.
+            onUpload = { uploadPicker.request++ },
             onSaid = fold::say,
             onRetract = fold::retract,
             onStarted = { fold.running = true },
@@ -737,6 +755,7 @@ private fun Composer(
     onSendingChange: (Boolean) -> Unit,
     prefill: String?,
     onPrefill: () -> Unit,
+    onUpload: () -> Unit,
     onSessionGone: () -> Unit,
     onReleased: () -> Unit,
     /** Optimistic row for the tap, before the answer: returns its id for [onRetract]. */
@@ -794,20 +813,25 @@ private fun Composer(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
-            value = typed,
-            onValueChange = {
-                typed = it
-                refused = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !sending && !busy,
-            placeholder = {
-                Text(stringResource(if (running) R.string.servitor_composer_running else R.string.servitor_composer_idle))
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send(queue = false) }),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = {
+                    typed = it
+                    refused = null
+                },
+                modifier = Modifier.weight(1f),
+                enabled = !sending && !busy,
+                placeholder = {
+                    Text(stringResource(if (running) R.string.servitor_composer_running else R.string.servitor_composer_idle))
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send(queue = false) }),
+            )
+            IconButton(onClick = onUpload) {
+                Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.servitor_upload))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
                 onClick = { send(queue = true) },

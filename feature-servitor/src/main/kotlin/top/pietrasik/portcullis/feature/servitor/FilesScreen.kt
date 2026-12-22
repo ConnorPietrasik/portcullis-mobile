@@ -25,6 +25,7 @@ import coil3.ImageLoader
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import top.pietrasik.portcullis.core.network.NetworkMetering
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
@@ -45,11 +46,15 @@ fun FilesScreen(
     name: String,
     seen: SeenOutbox,
     downloads: Downloads,
+    uploads: Uploads,
+    metering: NetworkMetering,
     images: ImageLoader,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
     val context = LocalContext.current
+    val uploadPicker = remember(sid) { UploadPickerState() }
+    val uploadManager = uploads.forSid(sid)
     val download = downloads.forSid(context, sid)
     val downloading = download.busy
     var chosen by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
@@ -66,6 +71,7 @@ fun FilesScreen(
     var storedNote by remember(sid) { mutableStateOf<Pair<Int, String>?>(null) }
     var failureText by remember(sid) { mutableStateOf<String?>(null) }
     var refreshing by remember(sid) { mutableStateOf(false) }
+    var refreshAgain by remember(sid) { mutableStateOf(false) }
     // One rename or delete at a time: a second write would answer the first one's screen.
     var writing by remember(sid) { mutableStateOf(false) }
     // Bumped on each rename opening, so the dialog's field resets even for the same file.
@@ -99,13 +105,20 @@ fun FilesScreen(
     val scope = rememberCoroutineScope()
 
     fun refresh() {
-        if (refreshing) return
+        if (refreshing) {
+            refreshAgain = true
+            return
+        }
         refreshing = true
         scope.launch {
             try {
                 load()
             } finally {
                 refreshing = false
+                if (refreshAgain) {
+                    refreshAgain = false
+                    refresh()
+                }
             }
         }
     }
@@ -329,6 +342,14 @@ fun FilesScreen(
         }
     }
 
+    // A staged 404 for a part that is gone is not a release; only the session's own 404 is.
+    fun onUploadFailure(failure: PollFailure) {
+        when {
+            failure.isSessionGone -> onSessionGone()
+            failure.isNoSuchSession -> onReleased()
+        }
+    }
+
     ScaffoldScreen(
         title = name,
         titleStyle = MaterialTheme.typography.titleMedium,
@@ -337,6 +358,9 @@ fun FilesScreen(
         onRefresh = ::refresh,
         refreshing = refreshing,
     ) {
+        TextButton(onClick = { uploadPicker.request++ }) { Text(stringResource(R.string.servitor_upload)) }
+        UploadProgress(uploadManager, api, sid)
+        UploadPicker(api, sid, uploadManager, metering, uploadPicker, onUploaded = ::refresh, onUploadFailure = ::onUploadFailure)
         ReadingState(
             poll.body,
             poll.failure?.wording(R.string.servitor_files_unreadable),

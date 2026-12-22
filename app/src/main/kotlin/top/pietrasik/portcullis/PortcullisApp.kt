@@ -33,6 +33,7 @@ import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.Downloads
+import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ThumbFetcher
@@ -163,6 +164,10 @@ object AppModule {
     @Provides
     @Singleton
     fun downloads(): Downloads = Downloads()
+
+    @Provides
+    @Singleton
+    fun uploads(): Uploads = Uploads()
 
     /** Every routed hostname ends in this, which is the only thing the override matches on. */
     const val DOMAIN = "pietrasik.top"

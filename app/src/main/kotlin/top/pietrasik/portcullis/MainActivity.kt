@@ -50,6 +50,7 @@ import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
 import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.Downloads
+import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import top.pietrasik.portcullis.feature.servitor.FilesScreen
@@ -104,6 +105,9 @@ class MainActivity : ComponentActivity() {
     lateinit var downloads: Downloads
 
     @Inject
+    lateinit var uploads: Uploads
+
+    @Inject
     lateinit var signOut: SignOut
 
     private var session by mutableStateOf<StoredSession>(StoredSession.Absent)
@@ -150,7 +154,7 @@ class MainActivity : ComponentActivity() {
                 when (session) {
                     is StoredSession.Ready ->
                         SignedIn(
-                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, seenOutbox, downloads, signOut, onSessionRead,
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, seenOutbox, downloads, uploads, signOut, onSessionRead,
                         )
 
                     StoredSession.Locked -> LockedScreen(onUnlock)
@@ -208,6 +212,7 @@ private fun SignedIn(
     bodies: Bodies,
     seenOutbox: SeenOutbox,
     downloads: Downloads,
+    uploads: Uploads,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -293,6 +298,7 @@ private fun SignedIn(
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
+                        uploads.forget(it.sid)
                         backStack.removeAt(backStack.lastIndex)
                     }
                 }
@@ -304,6 +310,7 @@ private fun SignedIn(
                         bodies = bodies,
                         metering = metering,
                         seen = seenOutbox,
+                        uploads = uploads,
                         onOpenFiles = { backStack.add(ServitorFiles(it.sid, it.name)) },
                         onReleased = onReleased,
                         onSessionGone = onSessionGone,
@@ -322,6 +329,7 @@ private fun SignedIn(
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
+                        uploads.forget(it.sid)
                         while (backStack.lastOrNull() is ServitorFiles || backStack.lastOrNull() is ServitorSession) {
                             backStack.removeAt(backStack.lastIndex)
                         }
@@ -333,6 +341,8 @@ private fun SignedIn(
                     name = it.name,
                     seen = seenOutbox,
                     downloads = downloads,
+                    uploads = uploads,
+                    metering = metering,
                     images = images,
                     onReleased = onReleased,
                     onSessionGone = onSessionGone,

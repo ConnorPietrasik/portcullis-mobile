@@ -32,9 +32,13 @@ android {
 dependencies {
     // :core-ui exposes Compose as api, which is what a screen here compiles against.
     implementation(project(":core-ui"))
+    // Shrinking a picked picture before upload.
+    implementation(project(":core-images"))
     // ServitorApi answers with core-network's Poll, so consumers compile against it too.
     api(project(":core-network"))
 
+    // The file picker rides in activity's result contracts.
+    implementation(libs.androidx.activity.compose)
     // The generated models are @Serializable and carry JsonElement in their
     // public API, so consumers need the library on their compile classpath.
     api(libs.kotlinx.serialization.json)

@@ -69,6 +69,10 @@ class ApiClient(private val client: OkHttpClient) {
     fun withReadTimeout(readTimeout: Duration): ApiClient =
         ApiClient(client.newBuilder().readTimeout(readTimeout).build())
 
+    /** The same client with both timeouts raised, for a call that streams bytes both ways. */
+    fun withTimeouts(readTimeout: Duration, writeTimeout: Duration): ApiClient =
+        ApiClient(client.newBuilder().readTimeout(readTimeout).writeTimeout(writeTimeout).build())
+
     suspend fun <T> send(request: Request, decode: KSerializer<T>): ApiResponse<T> {
         val raw = await(client.newCall(request))
         return when {

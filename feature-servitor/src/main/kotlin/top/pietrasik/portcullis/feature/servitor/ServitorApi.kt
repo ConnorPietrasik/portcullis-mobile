@@ -1,9 +1,13 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -14,6 +18,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.ApiResponse
+import top.pietrasik.portcullis.core.network.reason
 import top.pietrasik.portcullis.core.network.Held
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
@@ -22,6 +27,7 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
+import top.pietrasik.portcullis.feature.servitor.models.Delivered
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.Dialogs
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
@@ -38,12 +44,18 @@ import top.pietrasik.portcullis.feature.servitor.models.Released
 import top.pietrasik.portcullis.feature.servitor.models.OutboxFile
 import top.pietrasik.portcullis.feature.servitor.models.Removed
 import top.pietrasik.portcullis.feature.servitor.models.RenameBody
+import top.pietrasik.portcullis.feature.servitor.models.StagedCancelled
+import top.pietrasik.portcullis.feature.servitor.models.StagedList
+import top.pietrasik.portcullis.feature.servitor.models.StagedOffset
+import top.pietrasik.portcullis.feature.servitor.models.StagedOpened
 import top.pietrasik.portcullis.feature.servitor.models.Renamed
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
 import top.pietrasik.portcullis.feature.servitor.models.StoredRow
+import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -75,6 +87,9 @@ class ServitorApi(
 
     /** Writes wait on a respawn plus the server's 30s prompt RPC. */
     private val writing = api.withReadTimeout(Duration.ofSeconds(WRITING_SEC))
+
+    /** Uploads stream both ways over a metered link; both timeouts are idle bounds, not totals. */
+    private val uploading = api.withTimeouts(Duration.ofSeconds(UPLOADING_SEC), Duration.ofSeconds(UPLOADING_SEC))
 
     /**
      * Every session still held, most recent activity first. A released session is gone rather than
@@ -228,6 +243,183 @@ class ServitorApi(
             downloading.copyTo(Request.Builder().url(url).build(), to)
         }
 
+    /**
+     * Uploads [source] under [name] as one staged upload: open, append chunks at the server's
+     * offset, complete. A dropped chunk resumes from the server's size, never from zero.
+     * [onOpened] reports the staged id for an explicit cancel; [onProgress] reports bytes landed.
+     *
+     * A delivered upload whose complete body was lost answers with a null body and no failure:
+     * the landed name is unknown, not the requested one.
+     */
+    suspend fun uploadFile(
+        sid: String,
+        name: String,
+        source: UploadSource,
+        onOpened: (String) -> Unit = {},
+        onProgress: (Long, Long?) -> Unit = { _, _ -> },
+    ): Poll<Delivered> {
+        val opened = try {
+            uploading.send(
+                Request.Builder()
+                    .url(route(sid, Staged).newBuilder().addQueryParameter(Name, name).build())
+                    .post(RequestBody.EMPTY).build(),
+                StagedOpened.serializer(),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            return Poll(failure = PollFailure.Unreachable(cause))
+        }
+        val uid = when (opened) {
+            is ApiResponse.Success -> opened.body.uploadId.also(onOpened)
+            is ApiResponse.Refused -> return Poll(failure = opened.pollFailure())
+            else -> return Poll(failure = PollFailure.Unreachable(IOException("staged open answered ${opened::class.simpleName}")))
+        }
+        suspend fun abandon(failure: PollFailure): Poll<Delivered> {
+            cancelStaged(sid, uid)
+            return Poll(failure = failure)
+        }
+        var offset = opened.body.offset.toLong()
+        var input: InputStream? = null
+        // The next byte [input] will read. Kept open while the server's resume
+        // point is exactly there; reopened only when it is not.
+        var readAt = -1L
+        var lastResume = offset
+        var stuck = 0
+        try {
+            while (true) {
+                val total = source.size
+                val data = try {
+                    withContext(Dispatchers.IO) {
+                        if (input == null || readAt != offset) {
+                            input?.close()
+                            input = null
+                            input = source.openAt(offset)
+                            readAt = offset
+                        }
+                        readUpTo(requireNotNull(input)).also { readAt += it.size }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (cause: Exception) {
+                    return abandon(PollFailure.Unreachable(cause))
+                }
+                if (data.isEmpty()) {
+                    // EOF at or past the reported size ends the upload; the reported
+                    // size is a hint, so a source that outgrew it still lands whole.
+                    if (total != null && offset < total) {
+                        return abandon(PollFailure.Unreachable(IOException("source ended at $offset of $total")))
+                    }
+                    break
+                }
+                val sent = offset
+                val resume = try {
+                    when (val answer = uploading.send(chunkRequest(sid, uid, offset, data), StagedOffset.serializer())) {
+                        is ApiResponse.Success -> answer.body.offset.toLong()
+                        // 409 and 499 both carry the server's size: the offset to resume from.
+                        is ApiResponse.Refused -> if (answer.status == 409 || answer.status == 499) {
+                            answer.body.offsetOrNull() ?: return abandon(answer.pollFailure())
+                        } else return abandon(answer.pollFailure())
+                        else -> return abandon(PollFailure.Unreachable(IOException("chunk answered ${answer::class.simpleName}")))
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (cause: Exception) {
+                    // The socket died or the answer would not decode; what landed is
+                    // fsynced server-side. If the list will not say how much, retry
+                    // from [sent]: a 409 self-heals the offset, and [stuck] bounds it.
+                    serverOffset(sid, uid) ?: sent
+                }
+                if (resume < 0) {
+                    return abandon(PollFailure.Unreachable(IOException("server holds $resume")))
+                }
+                if (resume <= lastResume) {
+                    if (++stuck >= MAX_STUCK) return abandon(PollFailure.Unreachable(IOException("chunk at $sent never landed")))
+                } else stuck = 0
+                lastResume = resume
+                offset = resume
+                onProgress(offset, total)
+            }
+        } finally {
+            runCatching { input?.close() }
+        }
+        // A lost response may follow a delivery that already consumed the part: a
+        // second complete then answers with the body, or 404 when the first landed.
+        var completeAttempts = 0
+        var done: ApiResponse<Delivered>? = null
+        while (done == null) {
+            try {
+                done = uploading.send(
+                    Request.Builder().url(route(sid, Staged, uid, Complete)).post(RequestBody.EMPTY).build(),
+                    Delivered.serializer(),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cause: Exception) {
+                if (++completeAttempts >= MAX_COMPLETE_ATTEMPTS) {
+                    // Both answers were lost: a part the list no longer holds was delivered.
+                    if (stagedGone(sid, uid) == true) return Poll<Delivered>()
+                    cancelStaged(sid, uid)
+                    return Poll(failure = PollFailure.Unreachable(cause))
+                }
+            }
+        }
+        return when (done) {
+            is ApiResponse.Success -> Poll(done.body)
+            is ApiResponse.Refused -> if (completeAttempts > 0 && done.status == 404) {
+                // Delivered by the first complete; only its body was lost.
+                Poll<Delivered>()
+            } else {
+                cancelStaged(sid, uid)
+                Poll(failure = done.pollFailure())
+            }
+            else -> {
+                cancelStaged(sid, uid)
+                Poll(failure = PollFailure.Unreachable(IOException("complete answered ${done::class.simpleName}")))
+            }
+        }
+    }
+
+    /** Cancels a staged upload before its TTL; the only early death a staged part has. */
+    suspend fun cancelStaged(sid: String, uploadId: String): Poll<StagedCancelled> =
+        once { api.send(Request.Builder().url(route(sid, Staged, uploadId)).delete().build(), StagedCancelled.serializer()) }
+
+    /** True when the staged list confirms [uploadId] is gone, false when it holds it, null when the list will not say. */
+    private suspend fun stagedGone(sid: String, uploadId: String): Boolean? {
+        val answer = try {
+            uploading.send(Request.Builder().url(route(sid, Staged)).build(), StagedList.serializer())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            return null
+        }
+        return when (answer) {
+            is ApiResponse.Success -> answer.body.staged.none { it.uploadId == uploadId }
+            else -> null
+        }
+    }
+
+    /** The server's landed size for [uploadId], or null when the list will not say. */
+    private suspend fun serverOffset(sid: String, uploadId: String): Long? {
+        val answer = try {
+            uploading.send(Request.Builder().url(route(sid, Staged)).build(), StagedList.serializer())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            return null
+        }
+        return when (answer) {
+            is ApiResponse.Success -> answer.body.staged.firstOrNull { it.uploadId == uploadId }?.propertySize?.toLong()
+            else -> null
+        }
+    }
+
+    private fun chunkRequest(sid: String, uploadId: String, offset: Long, data: ByteArray) =
+        Request.Builder()
+            .url(route(sid, Staged, uploadId, ChunkRoute).newBuilder().addQueryParameter(Offset, offset.toString()).build())
+            .put(data.toRequestBody(OCTET))
+            .build()
+
     private fun fileUrl(sid: String, addressed: String): HttpUrl =
         root().newBuilder().addPathSegment(sid).addPathSegment(FilesRoute).addPathSegments(addressed).build()
 
@@ -344,6 +536,37 @@ class ServitorApi(
     private fun root() = requireNotNull(base.resolve(Sessions)) { "servitor base must be absolute: $base" }
 }
 
+/** A byte source for an upload: reopened at the server's offset after a dropped chunk. */
+interface UploadSource {
+    /** Reported total bytes, or null when the source will not say; progress only, never the end. */
+    val size: Long?
+
+    /** Drops any grant held for the source once the upload is delivered or cleared. */
+    fun release() {}
+
+    /** A stream positioned at [offset], skipping forward from the start. */
+    suspend fun openAt(offset: Long): InputStream
+}
+
+/** Up to [ChunkBytes] from [input], fewer only at EOF. */
+private fun readUpTo(input: InputStream): ByteArray {
+    val buffer = ByteArray(ChunkBytes)
+    var filled = 0
+    while (filled < buffer.size) {
+        val read = input.read(buffer, filled, buffer.size - filled)
+        if (read < 0) break
+        filled += read
+    }
+    return buffer.copyOf(filled)
+}
+
+private fun ApiResponse.Refused.pollFailure(): PollFailure =
+    PollFailure.Refused(status, (reason as? JsonPrimitive)?.content)
+
+/** The `offset` a 409/499 body carries, or null when it does not. */
+private fun JsonElement?.offsetOrNull(): Long? =
+    ((this as? JsonObject)?.get(Offset) as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+
 /** Servitor's heartbeat is 15s unless an operator moved it, so silence is four of those. */
 internal const val SilenceMillis = 60_000L
 
@@ -376,6 +599,18 @@ internal fun renameTarget(addressed: String, to: String): String {
 
 /** Respawn (up to two attempts) plus the server's 30s prompt RPC. */
 private const val WRITING_SEC = 90L
+
+/** Idle bounds for an upload over a metered link: a chunk in flight may stall, not hang forever. */
+private const val UPLOADING_SEC = 300L
+
+/** One chunk: large enough to amortise a request, small enough to resume cheaply. */
+private const val ChunkBytes = 1024 * 1024
+
+/** Consecutive chunks that land nothing before the upload gives up. */
+private const val MAX_STUCK = 5
+
+/** Complete attempts before a lost response is given up as unreachable. */
+private const val MAX_COMPLETE_ATTEMPTS = 2
 
 /** 404: the session is released, so the screen leaves. */
 internal val PollFailure?.isReleased: Boolean
@@ -421,4 +656,10 @@ private const val Archive = "archive"
 private const val Path = "path"
 private const val DialogsRoute = "dialogs"
 private const val Answer = "answer"
+private const val Staged = "staged"
+private const val ChunkRoute = "chunk"
+private const val Complete = "complete"
+private const val Name = "name"
+private const val Offset = "offset"
 private val JSON = "application/json".toMediaType()
+private val OCTET = "application/octet-stream".toMediaType()

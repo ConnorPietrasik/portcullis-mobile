@@ -14,7 +14,6 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - The cellular link is metered. Minimize the amount of data used when on cellular.
 - Portcullis, Servitor and the edge config are ours. "The server would need to change" is a to-do in a repo next door, never a constraint on this app.
 - There is no emulator.
-- Stub the intricate parts (chunked uploads, metering, SSE reconnect on `Last-Event-ID`) and give the real server a careful manual pass.
 - Write test fixtures to `context.cacheDir`, never external storage, with a hard byte limit in the harness. Servitor's blobstore is on the server's disk and the services have no caps by design, so a client bug that fills it takes down running sessions.
 
 ## Structure

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import mockwebserver3.junit5.StartStop
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -12,6 +13,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
@@ -668,6 +672,259 @@ class ServitorApiTest {
         assertTrue(Released(false, false, emptyList(), emptyList()).done)
         assertFalse(Released(false, true, listOf("sweep not verified clean"), emptyList()).done)
         assertFalse(Released(false, false, listOf("not released"), emptyList()).done)
+    }
+
+    @Test
+    fun `a staged upload opens, chunks at offsets, and completes`() = runTest {
+        val data = ByteArray(2 * 1024 * 1024 + 512) { (it % 251).toByte() }
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1048576}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097152}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097664}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":2097664,"mime":"application/octet-stream"}""").build())
+        val landed = mutableListOf<Long>()
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(data)) { sent, _ -> landed += sent }
+        assertEquals("a.bin", requireNotNull(answer.body).name)
+        assertEquals(listOf(1048576L, 2097152L, 2097664L), landed)
+        val open = server.takeRequest()
+        assertEquals("POST", open.method)
+        assertEquals("/api/v1/sessions/s1/staged?name=a.bin", open.target)
+        val first = server.takeRequest()
+        assertEquals("PUT", first.method)
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=0", first.target)
+        assertEquals(1048576, requireNotNull(first.body).size)
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=1048576", server.takeRequest().target)
+        val last = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=2097152", last.target)
+        assertEquals(512, requireNotNull(last.body).size)
+        val complete = server.takeRequest()
+        assertEquals("POST", complete.method)
+        assertEquals("/api/v1/sessions/s1/staged/abc/complete", complete.target)
+    }
+
+    @Test
+    fun `a 409 resumes from the server offset instead of re-sending`() = runTest {
+        val data = ByteArray(2 * 1024 * 1024) { it.toByte() }
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().code(409).body("""{"offset":1048576}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097152}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":2097152,"mime":"application/octet-stream"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(data))
+        assertNull(answer.failure)
+        server.takeRequest()
+        server.takeRequest()
+        val resumed = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=1048576", resumed.target)
+        assertArrayEquals(data.copyOfRange(1048576, data.size), requireNotNull(resumed.body).toByteArray())
+        server.takeRequest()
+    }
+
+    @Test
+    fun `an empty upload completes without a chunk`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"empty","sha256":"x","size":0,"mime":"application/octet-stream"}""").build())
+        val answer = api.uploadFile("s1", "empty", BytesUploadSource(ByteArray(0)))
+        assertNull(answer.failure)
+        assertEquals("/api/v1/sessions/s1/staged?name=empty", server.takeRequest().target)
+        assertEquals("/api/v1/sessions/s1/staged/abc/complete", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a refused staged open answers with the refusal`() = runTest {
+        server.enqueue(MockResponse.Builder().code(400).body("""{"detail":"unsafe name"}""").build())
+        val answer = api.uploadFile("s1", "...", BytesUploadSource(byteArrayOf(1)))
+        assertEquals(PollFailure.Refused(400, "unsafe name"), answer.failure)
+    }
+
+    @Test
+    fun `a source that will not open answers unreachable and cancels the staged upload`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"cancelled":"abc"}""").build())
+        val source = object : UploadSource {
+            override val size: Long get() = 10L
+            override suspend fun openAt(offset: Long): InputStream = throw IOException("gone")
+        }
+        val answer = api.uploadFile("s1", "a.bin", source)
+        assertTrue(answer.failure is PollFailure.Unreachable)
+        server.takeRequest()
+        val cancelled = server.takeRequest()
+        assertEquals("DELETE", cancelled.method)
+        assertEquals("/api/v1/sessions/s1/staged/abc", cancelled.target)
+    }
+
+    @Test
+    fun `a source ending before its size fails instead of completing a short file`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"cancelled":"abc"}""").build())
+        val source = object : UploadSource {
+            override val size: Long get() = 5L
+            override suspend fun openAt(offset: Long): InputStream = ByteArrayInputStream(byteArrayOf(1, 2))
+        }
+        val answer = api.uploadFile("s1", "a.bin", source)
+        assertTrue(answer.failure is PollFailure.Unreachable)
+        server.takeRequest()
+        server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a source that outgrows its reported size still lands whole`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":4}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":4,"mime":"application/octet-stream"}""").build())
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        val source = object : UploadSource {
+            override val size: Long get() = 2L
+            override suspend fun openAt(offset: Long): InputStream =
+                ByteArrayInputStream(bytes, offset.toInt(), bytes.size - offset.toInt())
+        }
+        val answer = api.uploadFile("s1", "a.bin", source)
+        assertNull(answer.failure)
+        server.takeRequest()
+        val chunk = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=0", chunk.target)
+        assertArrayEquals(bytes, requireNotNull(chunk.body).toByteArray())
+        assertEquals("/api/v1/sessions/s1/staged/abc/complete", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a 499 resumes from the server offset`() = runTest {
+        val data = ByteArray(2 * 1024 * 1024) { it.toByte() }
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().code(499).body("""{"detail":"dropped","upload_id":"abc","offset":1048576,"resume":"x"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097152}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":2097152,"mime":"application/octet-stream"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(data))
+        assertNull(answer.failure)
+        server.takeRequest()
+        server.takeRequest()
+        val resumed = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=1048576", resumed.target)
+        assertArrayEquals(data.copyOfRange(1048576, data.size), requireNotNull(resumed.body).toByteArray())
+        server.takeRequest()
+    }
+
+    @Test
+    fun `a refused chunk cancels the staged upload`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().code(400).body("""{"detail":"bad chunk"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"cancelled":"abc"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        assertEquals(PollFailure.Refused(400, "bad chunk"), answer.failure)
+        server.takeRequest()
+        server.takeRequest()
+        val cancelled = server.takeRequest()
+        assertEquals("DELETE", cancelled.method)
+        assertEquals("/api/v1/sessions/s1/staged/abc", cancelled.target)
+    }
+
+    @Test
+    fun `a dropped chunk resumes from the staged list`() = runTest {
+        val data = ByteArray(2 * 1024 * 1024) { it.toByte() }
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1048576}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().body("""{"staged":[{"upload_id":"abc","name":"a.bin","created":0,"updated":0,"size":1048576}]}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097152}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":2097152,"mime":"application/octet-stream"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(data))
+        assertNull(answer.failure)
+        server.takeRequest()
+        server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged", server.takeRequest().target)
+        val resumed = server.takeRequest()
+        assertEquals("/api/v1/sessions/s1/staged/abc/chunk?offset=1048576", resumed.target)
+        assertArrayEquals(data.copyOfRange(1048576, data.size), requireNotNull(resumed.body).toByteArray())
+        server.takeRequest()
+    }
+
+    @Test
+    fun `a chunk that never advances gives up instead of looping`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        repeat(5) { server.enqueue(MockResponse.Builder().code(409).body("""{"offset":0}""").build()) }
+        server.enqueue(MockResponse.Builder().body("""{"cancelled":"abc"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        assertTrue(answer.failure is PollFailure.Unreachable)
+        assertEquals(7, server.requestCount)
+        repeat(6) { server.takeRequest() }
+        assertEquals("DELETE", server.takeRequest().method)
+    }
+
+    @Test
+    fun `a complete whose response is lost is retried and lands`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        assertNull(answer.failure)
+        assertEquals("a.bin", requireNotNull(answer.body).name)
+        assertEquals(4, server.requestCount)
+        repeat(3) { server.takeRequest() }
+        assertEquals("/api/v1/sessions/s1/staged/abc/complete", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a complete retried after a lost response answers 404 when the first delivered`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such staged upload"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        // Delivered by the first complete; only its body was lost.
+        assertNull(answer.body)
+        assertNull(answer.failure)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `a complete whose answers are all lost is delivered when the part is gone`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().body("""{"staged":[]}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        assertNull(answer.body)
+        assertNull(answer.failure)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun `a complete whose answers are all lost still fails when the part is staged`() = runTest {
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":1,"mime":"application/octet-stream"}""").onResponseBody(SocketEffect.CloseSocket()).build())
+        server.enqueue(MockResponse.Builder().body("""{"staged":[{"upload_id":"abc","name":"a.bin","created":0,"updated":0,"size":1}]}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"cancelled":"abc"}""").build())
+        val answer = api.uploadFile("s1", "a.bin", BytesUploadSource(byteArrayOf(1)))
+        assertTrue(answer.failure is PollFailure.Unreachable)
+        assertEquals(6, server.requestCount)
+        repeat(5) { server.takeRequest() }
+        assertEquals("DELETE", server.takeRequest().method)
+    }
+
+    @Test
+    fun `the source stream stays open across chunks`() = runTest {
+        val inner = BytesUploadSource(ByteArray(2 * 1024 * 1024 + 512) { (it % 251).toByte() })
+        var opens = 0
+        val counting = object : UploadSource {
+            override val size: Long get() = inner.size
+            override suspend fun openAt(offset: Long): InputStream { opens++; return inner.openAt(offset) }
+        }
+        server.enqueue(MockResponse.Builder().code(201).body("""{"upload_id":"abc","offset":0}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":1048576}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097152}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"offset":2097664}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"name":"a.bin","sha256":"x","size":2097664,"mime":"application/octet-stream"}""").build())
+        assertNull(api.uploadFile("s1", "a.bin", counting).failure)
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun `a bytes source refuses an offset past its end`() = runTest {
+        assertTrue(runCatching { BytesUploadSource(byteArrayOf(1, 2)).openAt(3) }.exceptionOrNull() is IllegalArgumentException)
     }
 
     private companion object {
