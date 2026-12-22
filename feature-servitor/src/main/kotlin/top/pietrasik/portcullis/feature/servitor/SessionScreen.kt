@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -57,8 +59,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.model.State
+import com.mikepenz.markdown.model.StreamingMarkdownState
+import com.mikepenz.markdown.model.markdownAnimations
+import com.mikepenz.markdown.model.rememberMarkdownState
+import com.mikepenz.markdown.model.rememberStreamingMarkdownState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -430,11 +438,7 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
     when (part.kind) {
         // Only assistant prose is markdown.
         PartKind.Prose -> if (row.role == Msg.Role.assistant) {
-            // Plain Markdown, not rememberStreamingMarkdownState: append-only, no reset, and a
-            // snapshot can replace a row mid-write.
-            SelectionContainer {
-                Markdown(part.body, components = components, modifier = Modifier.fillMaxWidth())
-            }
+            Prose(part.body, components, row.live)
         } else if (part.body.isEmpty() && part.bodyChars != null) {
             Text(
                 charsWithheld(part.bodyChars),
@@ -502,6 +506,91 @@ private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming
         }
     }
 }
+
+/** Assistant prose: streaming while live, settled parse once settled. The streaming rendering
+ * stands until the settled parse lands, and a settled re-read keeps its last parse. */
+@Composable
+private fun Prose(body: String, components: MarkdownComponents, live: Boolean) {
+    // The body is parsed only once settled; while live the settled state holds the empty parse.
+    val settledState = rememberMarkdownState(content = if (live) "" else body, retainState = true)
+    val settledValue = settledState.state.collectAsState().value
+    val useSettled = !live && settledValue is State.Success &&
+        (settledValue.content == body || settledValue.content.isNotEmpty())
+    if (useSettled) {
+        SelectionContainer {
+            Markdown(
+                markdownState = settledState,
+                components = components,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        val streaming = StreamingSide(body, live)
+        streaming?.let { state ->
+            SelectionContainer {
+                // Streaming only: no size animation.
+                Markdown(
+                    streamingMarkdownState = state,
+                    components = components,
+                    animations = markdownAnimations(animateTextSize = { this }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/** Double-buffered streaming state: a body that does not extend what was fed builds the other
+ * slot, and the displayed slot stands until the new one is fed. */
+@Composable
+private fun StreamingSide(body: String, live: Boolean): StreamingMarkdownState? {
+    var active by remember { mutableIntStateOf(0) }
+    var epoch0 by remember { mutableIntStateOf(0) }
+    var epoch1 by remember { mutableIntStateOf(0) }
+    var slotStates by remember {
+        mutableStateOf<Array<StreamingMarkdownState?>>(arrayOfNulls<StreamingMarkdownState>(2))
+    }
+    var fed by remember { mutableStateOf(arrayOf("", "")) }
+    var building by remember { mutableStateOf<Int?>(null) }
+    key(epoch0) {
+        val state = rememberStreamingMarkdownState()
+        SideEffect { if (slotStates[0] !== state) slotStates = slotStates.copyOf().also { it[0] = state } }
+    }
+    key(epoch1) {
+        val state = rememberStreamingMarkdownState()
+        SideEffect { if (slotStates[1] !== state) slotStates = slotStates.copyOf().also { it[1] = state } }
+    }
+    LaunchedEffect(body, live, active, building, slotStates) {
+        if (!live) return@LaunchedEffect
+        val currentBuilding = building
+        val target = currentBuilding ?: active
+        val state = slotStates[target] ?: return@LaunchedEffect
+        when (val suffix = proseSuffix(fed[target], body)) {
+            null -> {
+                val next = currentBuilding ?: 1 - active
+                building = next
+                fed = fed.copyOf().also { it[next] = "" }
+                if (next == 0) epoch0++ else epoch1++
+                slotStates = slotStates.copyOf().also { it[next] = null }
+            }
+            else -> {
+                if (suffix.isNotEmpty()) {
+                    state.append(suffix)
+                    fed = fed.copyOf().also { it[target] = body }
+                }
+                // Empty suffix while building means an empty body: the fresh slot is already empty.
+                if (currentBuilding != null) {
+                    active = currentBuilding
+                    building = null
+                }
+            }
+        }
+    }
+    return slotStates[active]
+}
+
+internal fun proseSuffix(fed: String, body: String): String? =
+    if (body.startsWith(fed)) body.substring(fed.length) else null
 
 /** A user's message: long-press forks (once the server has named it) or copies the whole message.
  * Not a SelectionContainer: its long-press is the menu's, and the two do not share a gesture. */
