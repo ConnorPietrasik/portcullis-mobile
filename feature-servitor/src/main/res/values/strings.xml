@@ -55,6 +55,14 @@
     <string name="servitor_files_rename_failed">The rename did not happen.</string>
     <string name="servitor_files_delete">Delete</string>
     <string name="servitor_files_delete_ask">Delete %1$s? This cannot be undone.</string>
+    <plurals name="servitor_files_delete_many">
+        <item quantity="one">Delete 1 file</item>
+        <item quantity="other">Delete %1$d files</item>
+    </plurals>
+    <plurals name="servitor_files_delete_many_ask">
+        <item quantity="one">Delete this file? This cannot be undone.</item>
+        <item quantity="other">Delete these %1$d files? This cannot be undone.</item>
+    </plurals>
     <string name="servitor_files_delete_failed">The file was not deleted.</string>
     <string name="servitor_files_archive">Download %1$d as ZIP</string>
     <string name="servitor_files_saved">Saved to Downloads: %1$s</string>

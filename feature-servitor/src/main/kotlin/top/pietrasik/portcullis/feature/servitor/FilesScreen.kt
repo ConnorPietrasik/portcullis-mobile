@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -56,6 +57,7 @@ fun FilesScreen(
     var poll by remember(sid) { mutableStateOf(Poll<SessionFileList>()) }
     var renaming by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
     var deleting by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
+    var deletingMany by remember(sid) { mutableStateOf<Set<String>?>(null) }
     var storing by remember(sid) { mutableStateOf<Storing?>(null) }
     var deleteFailed by remember(sid) { mutableStateOf(false) }
     var renameFailed by remember(sid) { mutableStateOf(false) }
@@ -197,6 +199,32 @@ fun FilesScreen(
         }
     }
 
+    fun deleteChosen(paths: List<String>) {
+        if (writing) return
+        deletingMany = null
+        writing = true
+        scope.launch {
+            try {
+                val answer = api.deleteFiles(sid, paths)
+                when {
+                    answer.failure.isSessionGone -> onSessionGone()
+                    answer.failure.isNoSuchSession -> onReleased()
+                    answer.failure != null -> {
+                        // Some may have landed: re-list first, then put the failure back on
+                        // screen, since afterWrite clears it as spent.
+                        afterWrite()
+                        val detail = (answer.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
+                        failureText = detail
+                        deleteFailed = detail == null
+                    }
+                    else -> afterWrite()
+                }
+            } finally {
+                writing = false
+            }
+        }
+    }
+
     // Keeping or saving leaves the source file where it is, so a landed write needs no
     // re-list here; the shelf's Held revalidates on its next open.
     fun store(addressed: String, current: String, toLib: Boolean, typed: String) {
@@ -251,6 +279,27 @@ fun FilesScreen(
                     onValueChange = { typed = it },
                     label = { Text(stringResource(R.string.servitor_files_rename_to)) },
                     singleLine = true,
+                )
+            },
+        )
+    }
+
+    deletingMany?.let { paths ->
+        AlertDialog(
+            onDismissRequest = { deletingMany = null },
+            confirmButton = {
+                TextButton(onClick = { deleteChosen(paths.toList()) }) { Text(stringResource(R.string.servitor_files_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMany = null }) { Text(stringResource(R.string.servitor_cancel)) }
+            },
+            text = {
+                Text(
+                    LocalResources.current.getQuantityString(
+                        R.plurals.servitor_files_delete_many_ask,
+                        paths.size,
+                        paths.size,
+                    ),
                 )
             },
         )
@@ -362,6 +411,19 @@ fun FilesScreen(
                 },
             ) {
                 Text(stringResource(R.string.servitor_files_archive, chosen.size))
+            }
+            TextButton(
+                enabled = !downloading && !writing,
+                onClick = { deletingMany = chosen },
+            ) {
+                Text(
+                    LocalResources.current.getQuantityString(
+                        R.plurals.servitor_files_delete_many,
+                        chosen.size,
+                        chosen.size,
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
         download.saved?.let {

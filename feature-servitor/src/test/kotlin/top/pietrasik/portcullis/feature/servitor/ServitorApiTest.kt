@@ -279,6 +279,43 @@ class ServitorApiTest {
         assertEquals("outbox/a.md", removed.deleted)
     }
 
+    @Test
+    fun `a bulk delete removes each addressed file, in order`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"outbox/a.md","size":1}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"uploads/shot.png","size":42}""").build())
+
+        val answer = api.deleteFiles("s1", listOf("outbox/a.md", "uploads/shot.png"))
+
+        assertNull(answer.failure)
+        val first = server.takeRequest()
+        assertEquals("DELETE", first.method)
+        assertEquals("/api/v1/sessions/s1/files/outbox/a.md", first.target)
+        assertEquals("/api/v1/sessions/s1/files/uploads/shot.png", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a bulk delete tries the rest past a file-level refusal and reports the first`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such file"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"uploads/shot.png","size":42}""").build())
+
+        val answer = api.deleteFiles("s1", listOf("outbox/gone.md", "uploads/shot.png"))
+
+        assertEquals(PollFailure.Refused(404, "no such file"), answer.failure)
+        assertEquals("/api/v1/sessions/s1/files/outbox/gone.md", server.takeRequest().target)
+        assertEquals("/api/v1/sessions/s1/files/uploads/shot.png", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a bulk delete stops at a session-level refusal`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such session"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"uploads/shot.png","size":42}""").build())
+
+        val answer = api.deleteFiles("s1", listOf("outbox/a.md", "uploads/shot.png"))
+
+        assertTrue(answer.failure.isNoSuchSession)
+        assertEquals(1, server.requestCount)
+    }
+
     // The keep shelf revalidates like the file listing, and a 304 leaves it standing.
     @Test
     fun `the keep shelf revalidates, and a 304 leaves it standing`() = runTest {

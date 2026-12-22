@@ -17,6 +17,7 @@ import top.pietrasik.portcullis.core.network.ApiResponse
 import top.pietrasik.portcullis.core.network.Held
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
@@ -201,6 +202,22 @@ class ServitorApi(
         if (answer.body != null) thumbs.evictFile(sid, addressed)
         else if (answer.failure.isNoSuchSession) thumbs.evict(sid)
         return answer
+    }
+
+    /**
+     * Deletes each addressed file, one request per file, in order. A file-level refusal leaves
+     * the rest to be tried; a session-level one stops the batch, since no further request can
+     * answer. The first failure is the answer's; a clean sweep answers with a body.
+     */
+    suspend fun deleteFiles(sid: String, addressed: List<String>): Poll<Unit> {
+        var firstFailure: PollFailure? = null
+        for (path in addressed) {
+            val answer = deleteFile(sid, path)
+            if (answer.body != null) continue
+            if (answer.failure.isSessionGone || answer.failure.isNoSuchSession) return Poll(failure = answer.failure)
+            firstFailure ?: run { firstFailure = answer.failure }
+        }
+        return if (firstFailure != null) Poll(failure = firstFailure) else Poll(Unit)
     }
 
     /** A selection's files as one ZIP into [to], one repeated `path=` per addressed entry. */

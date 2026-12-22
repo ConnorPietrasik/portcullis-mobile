@@ -1,5 +1,3 @@
-Fix jitter on live servitor view of output
-Add servitor bulk delete
 Servitor's build order is in PLAN-servitor.md.
 Add full browser control for Servitor
 Add a settings page for poll intervals; include wifi vs cellular settings
