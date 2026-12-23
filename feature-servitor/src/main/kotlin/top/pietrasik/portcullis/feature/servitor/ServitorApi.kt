@@ -28,8 +28,13 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
+import top.pietrasik.portcullis.feature.servitor.models.BrowserHandoff
+import top.pietrasik.portcullis.feature.servitor.models.BrowserHandoffBody
+import top.pietrasik.portcullis.feature.servitor.models.BrowserStarted
 import top.pietrasik.portcullis.feature.servitor.models.BrowserStatus
+import top.pietrasik.portcullis.feature.servitor.models.BrowserStopped
 import top.pietrasik.portcullis.feature.servitor.models.BrowserWatch
+import top.pietrasik.portcullis.feature.servitor.models.BrowserWiped
 import top.pietrasik.portcullis.feature.servitor.models.BrowserWatchBody
 import top.pietrasik.portcullis.feature.servitor.models.Capabilities
 import top.pietrasik.portcullis.feature.servitor.models.Delivered
@@ -176,6 +181,27 @@ class ServitorApi(
     suspend fun browserStatus(sid: String): Poll<BrowserStatus> = once {
         api.send(get(route(sid, BrowserRoute)).build(), BrowserStatus.serializer())
     }
+
+    /** Brings the browser up; one already answering is a no-op. Chromium takes seconds to answer, so this rides the long timeout. */
+    suspend fun browserEnsure(sid: String): Poll<BrowserStarted> =
+        write(route(sid, BrowserRoute), null, BrowserStarted.serializer(), writing)
+
+    /** Stops the browser stack. The profile survives. */
+    suspend fun browserStop(sid: String): Poll<BrowserStopped> =
+        write(route(sid, BrowserRoute, Stop), null, BrowserStopped.serializer(), writing)
+
+    /** Stops the browser and deletes the slot's durable profile: saved logins and credentials. */
+    suspend fun browserWipe(sid: String): Poll<BrowserWiped> =
+        write(route(sid, BrowserRoute, Wipe), null, BrowserWiped.serializer(), writing)
+
+    /** Clears the handoff: a null note is the human taking it back. Clearing may stop the browser, so it rides the long timeout like the other browser writes. */
+    suspend fun browserClearHandoff(sid: String): Poll<BrowserHandoff> =
+        write(
+            route(sid, BrowserRoute, Handoff),
+            apiJson.encodeToString(BrowserHandoffBody.serializer(), BrowserHandoffBody(null)),
+            BrowserHandoff.serializer(),
+            writing,
+        )
 
     /** Asks for, or stops, the session's frame cast. */
     suspend fun browserWatch(sid: String, on: Boolean): Poll<BrowserWatch> =
@@ -823,6 +849,9 @@ private const val InstalledRoute = "installed"
 private const val Presets = "api/v1/presets"
 private const val CapabilitiesRoute = "capabilities"
 private const val BrowserRoute = "browser"
+private const val Stop = "stop"
+private const val Wipe = "wipe"
+private const val Handoff = "handoff"
 private const val Watch = "watch"
 private const val Frame = "frame"
 private const val Files = "api/v1/files"

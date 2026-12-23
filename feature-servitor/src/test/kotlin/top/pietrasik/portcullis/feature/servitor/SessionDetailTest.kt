@@ -49,6 +49,9 @@ class SessionDetailTest {
     /** Frame bodies the stream answers with, in order. */
     private val streams = ConcurrentLinkedQueue<String>()
 
+    /** Frame bodies answered on a stream that stays open after its frames. */
+    private val heldStreams = ConcurrentLinkedQueue<String>()
+
     /** Dialog answers in order; unqueued reads answer with an empty set. */
     private val dialogAnswers = ConcurrentLinkedQueue<MockResponse>()
 
@@ -72,6 +75,9 @@ class SessionDetailTest {
 
     /** Holds the last stream open, which is what a live one does once its frames are spent. */
     private val holding = CountDownLatch(1)
+
+    /** One latch per held stream, released at tear-down. */
+    private val heldLatches = ConcurrentLinkedQueue<CountDownLatch>()
 
     @Volatile
     private var busy = false
@@ -98,7 +104,7 @@ class SessionDetailTest {
                 val path = target.substringBefore('?')
                 return when {
                     path.endsWith("/messages") -> answer(snapshots.poll())
-                    path.endsWith("/events") -> streams.poll()?.let { answer(it, EventStream) } ?: hold()
+                    path.endsWith("/events") -> heldStreams.poll()?.let { stream(it) } ?: streams.poll()?.let { answer(it, EventStream) } ?: hold()
                     path.endsWith("/dialogs") -> dialogAnswers.poll() ?: answer("{\"dialogs\":[]}")
                     path.endsWith("/files") -> fileAnswers.poll() ?: answer(fixture("files"))
                     path.endsWith("/browser/watch") -> watchAnswers.poll() ?: answer("""{"watching":true,"subject":null}""")
@@ -113,6 +119,7 @@ class SessionDetailTest {
     @AfterEach
     fun tearDown() {
         holding.countDown()
+        heldLatches.forEach { it.countDown() }
     }
 
     private fun answer(body: String?, contentType: String? = null): MockResponse {
@@ -120,6 +127,27 @@ class SessionDetailTest {
         val response = MockResponse.Builder().body(body)
         if (contentType != null) response.addHeader("Content-Type", contentType)
         return response.build()
+    }
+
+    /** Write [body] and hold the connection open, as a live stream does once its frames are spent. */
+    private fun stream(body: String): MockResponse {
+        val latch = CountDownLatch(1)
+        heldLatches.add(latch)
+        return MockResponse.Builder()
+            .addHeader("Content-Type", EventStream)
+            .body(
+                object : mockwebserver3.MockResponseBody {
+                    // Longer than the body: the client blocks waiting for bytes the latch holds
+                    // back, instead of seeing EOF at the end of the frames.
+                    override val contentLength: Long = body.toByteArray(Charsets.UTF_8).size.toLong() + HoldBytes
+                    override fun writeTo(sink: okio.BufferedSink) {
+                        sink.writeUtf8(body)
+                        sink.flush()
+                        latch.await(5, TimeUnit.SECONDS)
+                    }
+                },
+            )
+            .build()
     }
 
     /** Hold the connection open, as a live stream does. */
@@ -611,28 +639,31 @@ class SessionDetailTest {
     @Test
     fun `browser_frame_off drops the pointer and re-reads the status`() = runBlocking {
         snapshots.add(snapshot(message("e1", "user", "hello")))
-        streams.add("id: 42\nevent: browser_frame\ndata: {\"seq\":7,\"gen\":1,\"w\":480,\"h\":300,\"bytes\":123,\"url\":\"https://example.test\",\"title\":\"Example\"}" + "\n\nid: 43\nevent: browser_frame_off\ndata: {}" + "\n\n")
+        // Held open: a closed stream reconnects, and a reconnect re-tells the watch.
+        heldStreams.add("id: 42\nevent: browser_frame\ndata: {\"seq\":7,\"gen\":1,\"w\":480,\"h\":300,\"bytes\":123,\"url\":\"https://example.test\",\"title\":\"Example\"}" + "\n\nid: 43\nevent: browser_frame_off\ndata: {}" + "\n\n")
+        // The off's re-read answers down, so its landing is observable apart from the attach's.
+        browserAnswers.add(answer(browserStatusJson))
+        browserAnswers.add(answer(browserStatusJson.replace("\"up\":true", "\"up\":false")))
 
         val browser = BrowserView()
         val attach = launch {
             sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), browser = browser, framesOn = mutableStateOf(true)) {}.collect { }
         }
-        // The off is processed off the signals loop, and its fetch may be cancelled before it
-        // reaches the server, so neither is awaited: `told` is the completion signal — true once
-        // the attach's ask lands, false only when the off clears it.
+        // The watch must land before the off can clear its mark: waiting on the off alone
+        // can pass while the watch is still in flight.
         withTimeout(AwaitMillis) {
             while (!browser.told) delay(AwaitStepMillis)
         }
-        awaitAskedCount({ it.endsWith("/browser") }, 2)
         withTimeout(AwaitMillis) {
-            while (browser.told || browser.pointer.value != null) delay(AwaitStepMillis)
+            while (browser.told || browser.pointer.value != null || browser.status.value.body?.up != false) delay(AwaitStepMillis)
         }
-        // The stream ends after these frames, so a reconnect re-tells: cancel before it can.
         attach.cancel()
 
         assertNull(browser.pointer.value)
+        assertEquals(false, browser.status.value.body?.up)
         // An off clears the tell-mark without re-telling: the attach's one ask stands.
         assertFalse(browser.told)
+        assertEquals(2, asked.count { it.endsWith("/browser") }, asked.joinToString())
         assertEquals(1, asked.count { it.endsWith("/browser/watch") }, asked.joinToString())
     }
 
@@ -706,3 +737,6 @@ private const val EventStream = "text/event-stream"
 /** Long enough for a connect on a loopback, short enough that a missing one fails quickly. */
 private const val AwaitMillis = 5_000L
 private const val AwaitStepMillis = 20L
+
+/** Bytes past the end of a held stream's frames, so the client waits instead of seeing EOF. */
+private const val HoldBytes = 1024L * 1024L

@@ -1214,6 +1214,55 @@ class ServitorApiTest {
     }
 
     @Test
+    fun `browser ensure posts no body and reads the start back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"started":true,"already":false}""").build())
+
+        val answer = requireNotNull(api.browserEnsure("s1").body)
+        assertTrue(answer.started)
+        assertFalse(answer.already)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/browser", request.target)
+        assertEquals("", requireNotNull(request.body).utf8())
+    }
+
+    @Test
+    fun `browser stop posts to the stop route`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"stopped":2}""").build())
+
+        assertEquals(2, requireNotNull(api.browserStop("s1").body).stopped)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/browser/stop", request.target)
+        assertEquals("", requireNotNull(request.body).utf8())
+    }
+
+    @Test
+    fun `browser wipe posts to the wipe route`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"wiped":true,"files":10,"bytes":1024,"path":"/profile","stopped":1}""").build())
+
+        val answer = requireNotNull(api.browserWipe("s1").body)
+        assertTrue(answer.wiped)
+        assertEquals(10, answer.files)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/browser/wipe", request.target)
+        assertEquals("", requireNotNull(request.body).utf8())
+    }
+
+    @Test
+    fun `clearing a handoff omits the note`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"handoff":null}""").build())
+
+        assertNull(requireNotNull(api.browserClearHandoff("s1").body).handoff)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/browser/handoff", request.target)
+        // A null note is the default, so it is omitted: the server reads a missing note as null and clears.
+        assertEquals("{}", requireNotNull(request.body).utf8())
+    }
+
+    @Test
     fun `a rolled-over frame is a 404, not a crash`() = runTest {
         server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"frame gone"}""").build())
 

@@ -85,10 +85,39 @@ class BrowserTest {
     fun `clear drops the pointer and the tell-mark`() {
         val view = BrowserView()
         view.accept(pointer(1, 1))
-        view.markTold()
+        view.markTold(requireNotNull(view.beginTell()))
         view.clear()
         assertNull(view.pointer.value)
         assertFalse(view.told)
+    }
+
+    @Test
+    fun `a tell-mark from before a clear does not stand`() {
+        val view = BrowserView()
+        val epoch = requireNotNull(view.beginTell())
+        view.clear()
+        view.markTold(epoch)
+        assertFalse(view.told)
+    }
+
+    @Test
+    fun `a second tell of the same generation waits for the first`() {
+        val view = BrowserView()
+        val epoch = requireNotNull(view.beginTell())
+        assertNull(view.beginTell())
+        view.markTold(epoch)
+        assertTrue(view.told)
+        // Marked: a fresh tell of the same generation is allowed again.
+        assertEquals(epoch, view.beginTell())
+    }
+
+    @Test
+    fun `a tell that ends without marking frees the generation to re-tell`() {
+        val view = BrowserView()
+        val epoch = requireNotNull(view.beginTell())
+        view.endTell(epoch)
+        assertFalse(view.told)
+        assertEquals(epoch, view.beginTell())
     }
 
     @Test
@@ -107,11 +136,19 @@ class BrowserTest {
     fun `a reset keeps the pointer and the tell-mark, but re-accepts the same pointer`() {
         val view = BrowserView()
         view.accept(pointer(1, 1))
-        view.markTold()
+        view.markTold(requireNotNull(view.beginTell()))
         view.reset()
         assertEquals(pointer(1, 1), view.pointer.value)
         assertTrue(view.told)
         assertTrue(view.accept(pointer(1, 1)))
+    }
+
+    @Test
+    fun `the browser mark is red on a handoff, blue up, grey down`() {
+        assertEquals(BrowserMarkState.Handoff, browserMarkState("captcha", up = true))
+        assertEquals(BrowserMarkState.Handoff, browserMarkState("captcha", up = false))
+        assertEquals(BrowserMarkState.Up, browserMarkState(null, up = true))
+        assertEquals(BrowserMarkState.Off, browserMarkState(null, up = false))
     }
 
     @Test

@@ -103,6 +103,7 @@ fun SessionScreen(
     seen: SeenOutbox,
     uploads: Uploads,
     onOpenFiles: () -> Unit,
+    onOpenBrowser: () -> Unit,
     onOpenSettings: () -> Unit,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
@@ -263,10 +264,12 @@ fun SessionScreen(
     }
 
     fun setFrames(on: Boolean) {
+        val epoch = browser.beginTell()
         frames.choose(on)
         if (!on) browser.clear()
         scope.launch {
-            if (api.browserWatch(sid, on).body != null && on) browser.markTold()
+            val answer = api.browserWatch(sid, on)
+            if (answer.body != null && on) epoch?.let(browser::markTold) else epoch?.let(browser::endTell)
         }
     }
 
@@ -295,7 +298,9 @@ fun SessionScreen(
         titleStyle = MaterialTheme.typography.titleMedium,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
-            handoff.value?.let { HandoffBadge(it) }
+            if (row.value?.browser == true) {
+                BrowserMark(up = browser.status.value.body?.up == true, handoff = handoff.value, onClick = onOpenBrowser)
+            }
             if (running) {
                 TextButton(onClick = ::abort, enabled = !stopping && !forking) { Text(stringResource(R.string.servitor_abort)) }
             }

@@ -97,6 +97,13 @@ internal class BrowserView {
 
     /** Whether `watch(true)` has been sent for this attach and not invalidated since. */
     var told = false
+        private set
+
+    /** Bumped by [clear] and [dropTell], so a watch sent before an invalidation cannot mark it. */
+    private var tellEpoch = 0
+
+    /** The generation a tell is in flight for, so a second tell of the same generation waits for it. */
+    private var tellingEpoch: Int? = null
 
     /** Explicit frame height in dp, set by dragging the frame's bottom edge; null is the natural aspect. */
     var frameHeightDp by mutableStateOf<Float?>(null)
@@ -110,8 +117,34 @@ internal class BrowserView {
 
     fun beginFetch(): Int = ++fetchEpoch
 
-    fun markTold() {
-        told = true
+    /**
+     * The tell generation to mark with when the watch sent now answers, or null when a tell
+     * for this generation is already in flight: `told` is only set on its answer, so checking
+     * it alone would send a second watch on a re-open that lands before the first answers.
+     */
+    fun beginTell(): Int? {
+        if (tellingEpoch == tellEpoch) return null
+        tellingEpoch = tellEpoch
+        return tellEpoch
+    }
+
+    fun markTold(epoch: Int) {
+        if (epoch == tellEpoch) {
+            told = true
+            if (tellingEpoch == epoch) tellingEpoch = null
+        }
+    }
+
+    /** A tell for [epoch] finished without marking: free the generation to re-tell. */
+    fun endTell(epoch: Int) {
+        if (tellingEpoch == epoch) tellingEpoch = null
+    }
+
+    /** The last watch stands no longer: a reconnect, or an off. */
+    fun dropTell() {
+        tellEpoch++
+        told = false
+        tellingEpoch = null
     }
 
     /** Whether [pointer] is newer than the last accepted one; an accepted pointer is shown. */
@@ -141,7 +174,7 @@ internal class BrowserView {
         stopFetch()
         fetchEpoch++
         tracker.reset()
-        told = false
+        dropTell()
         _pointer.value = null
         _frame.value = null
     }

@@ -53,6 +53,7 @@ import top.pietrasik.portcullis.feature.servitor.FramesPref
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
+import top.pietrasik.portcullis.feature.servitor.BrowserScreen
 import top.pietrasik.portcullis.feature.servitor.CreateScreen
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import top.pietrasik.portcullis.feature.servitor.FilesScreen
@@ -335,6 +336,7 @@ private fun SignedIn(
                         seen = seenOutbox,
                         uploads = uploads,
                         onOpenFiles = { backStack.add(ServitorFiles(it.sid, it.name)) },
+                        onOpenBrowser = { backStack.add(ServitorBrowser(it.sid)) },
                         onOpenSettings = { backStack.add(ServitorSessionSettings(it.sid)) },
                         onReleased = onReleased,
                         onSessionGone = onSessionGone,
@@ -368,6 +370,27 @@ private fun SignedIn(
                     uploads = uploads,
                     metering = metering,
                     images = images,
+                    onReleased = onReleased,
+                    onSessionGone = onSessionGone,
+                )
+            }
+            entry<ServitorBrowser> {
+                // A release from here pops the browser page and the session behind it.
+                var released by rememberSaveable { mutableStateOf(false) }
+                val onReleased = {
+                    if (!released && backStack.lastOrNull() is ServitorBrowser) {
+                        released = true
+                        seenOutbox.forget(it.sid)
+                        downloads.forget(it.sid)
+                        uploads.forget(it.sid)
+                        while (backStack.lastOrNull() is ServitorBrowser || backStack.lastOrNull() is ServitorSession) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                    }
+                }
+                BrowserScreen(
+                    api = servitor,
+                    sid = it.sid,
                     onReleased = onReleased,
                     onSessionGone = onSessionGone,
                 )

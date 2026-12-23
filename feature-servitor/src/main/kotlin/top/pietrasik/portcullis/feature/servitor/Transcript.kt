@@ -780,8 +780,9 @@ internal fun sessionDetail(
     // The server's memory of the ask is volatile; re-tell unless this attach already told.
     fun retellBrowser() {
         if (browserCapable && framesOn.value && !browser.told) {
+            val epoch = browser.beginTell() ?: return
             launch {
-                if (api.browserWatch(sid, true).body != null) browser.markTold()
+                if (api.browserWatch(sid, true).body != null) browser.markTold(epoch) else browser.endTell(epoch)
             }
         }
     }
@@ -802,7 +803,7 @@ internal fun sessionDetail(
                     is StreamUpdate.Reconnected -> if (browserCapable) {
                         // A resume may hide a restart: the ask and the cast's gen may both be gone.
                         browser.reset()
-                        browser.told = false
+                        browser.dropTell()
                         retellBrowser()
                     }
                 }
