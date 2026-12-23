@@ -45,6 +45,7 @@ fun ServitorScreen(
     downloads: Downloads,
     uploads: Uploads,
     onOpen: (SessionRow) -> Unit,
+    onOpenCreate: () -> Unit,
     onOpenShelves: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -109,6 +110,13 @@ fun ServitorScreen(
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {
+            IconButton(onClick = onOpenCreate) {
+                Icon(
+                    painterResource(R.drawable.ic_plus),
+                    contentDescription = stringResource(R.string.servitor_new_session),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             IconButton(onClick = onOpenShelves) {
                 Icon(
                     painterResource(R.drawable.ic_library),

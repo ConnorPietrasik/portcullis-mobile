@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -27,7 +28,9 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
+import top.pietrasik.portcullis.feature.servitor.models.Capabilities
 import top.pietrasik.portcullis.feature.servitor.models.Delivered
+import top.pietrasik.portcullis.feature.servitor.models.Deleted
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.Dialogs
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
@@ -43,6 +46,8 @@ import top.pietrasik.portcullis.feature.servitor.models.ModelSwitch
 import top.pietrasik.portcullis.feature.servitor.models.NameBody
 import top.pietrasik.portcullis.feature.servitor.models.Named
 import top.pietrasik.portcullis.feature.servitor.models.Ok
+import top.pietrasik.portcullis.feature.servitor.models.Preset
+import top.pietrasik.portcullis.feature.servitor.models.PresetBody
 import top.pietrasik.portcullis.feature.servitor.models.PromptBody
 import top.pietrasik.portcullis.feature.servitor.models.ReleaseBody
 import top.pietrasik.portcullis.feature.servitor.models.Released
@@ -54,10 +59,13 @@ import top.pietrasik.portcullis.feature.servitor.models.StagedList
 import top.pietrasik.portcullis.feature.servitor.models.StagedOffset
 import top.pietrasik.portcullis.feature.servitor.models.StagedOpened
 import top.pietrasik.portcullis.feature.servitor.models.Renamed
+import top.pietrasik.portcullis.feature.servitor.models.SessionCapabilities
+import top.pietrasik.portcullis.feature.servitor.models.SessionCreated
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.StableBody
+import top.pietrasik.portcullis.feature.servitor.models.StartBody
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
 import top.pietrasik.portcullis.feature.servitor.models.StoredRow
 import java.io.IOException
@@ -100,6 +108,9 @@ class ServitorApi(
     /** Uploads stream both ways over a metered link; both timeouts are idle bounds, not totals. */
     private val uploading = api.withTimeouts(Duration.ofSeconds(UPLOADING_SEC), Duration.ofSeconds(UPLOADING_SEC))
 
+    /** Create and preset writes omit unset optionals: `apiJson` would encode them as nulls and defaults. */
+    private val omitJson = Json { explicitNulls = false; encodeDefaults = false }
+
     /**
      * Every session still held, most recent activity first. A released session is gone rather than
      * listed, so the answer needs no filtering.
@@ -130,6 +141,28 @@ class ServitorApi(
     }
 
     private fun stream(url: HttpUrl) = Request.Builder().url(url).header(Accept, EventStream).build()
+
+    /** The picker. No ETag, so always fresh. */
+    suspend fun capabilities(): Poll<Capabilities> = once {
+        api.send(get(capabilitiesUrl()).build(), Capabilities.serializer())
+    }
+
+    suspend fun createSession(body: StartBody): Poll<SessionCreated> =
+        write(root(), omitJson.encodeToString(StartBody.serializer(), body), SessionCreated.serializer(), writing)
+
+    /** Saves a preset; a human-saved id upserts, a shipped one answers 409. */
+    suspend fun savePreset(body: PresetBody): Poll<Preset> =
+        write(presetsUrl(), omitJson.encodeToString(PresetBody.serializer(), body), Preset.serializer())
+
+    /** Deletes a human-saved preset; a shipped one answers 409, an unknown id 404. */
+    suspend fun deletePreset(presetId: String): Poll<Deleted> = once {
+        api.send(Request.Builder().url(presetsUrl().newBuilder().addPathSegment(presetId).build()).delete().build(), Deleted.serializer())
+    }
+
+    /** What the session was launched with. It never moves afterwards, so it is read, not held. */
+    suspend fun sessionCapabilities(sid: String): Poll<SessionCapabilities> = once {
+        api.send(get(route(sid, CapabilitiesRoute)).build(), SessionCapabilities.serializer())
+    }
 
     /** The session's own row: the title, and the `busy` a run already in flight is read from. */
     suspend fun session(sid: String): Poll<SessionRow> =
@@ -572,6 +605,10 @@ class ServitorApi(
         root().newBuilder().addPathSegment(sid).apply { rest.forEach(::addPathSegment) }.build()
 
     private fun root() = requireNotNull(base.resolve(Sessions)) { "servitor base must be absolute: $base" }
+
+    private fun capabilitiesUrl() = requireNotNull(base.resolve(CapabilitiesPath)) { "servitor base must be absolute: $base" }
+
+    private fun presetsUrl() = requireNotNull(base.resolve(Presets)) { "servitor base must be absolute: $base" }
 }
 
 /** A byte source for an upload: reopened at the server's offset after a dropped chunk. */
@@ -677,6 +714,9 @@ private val Quiet = setOf("handled", Idle)
 private const val Accept = "Accept"
 private const val EventStream = "text/event-stream"
 private const val Sessions = "api/v1/sessions"
+private const val CapabilitiesPath = "api/v1/capabilities"
+private const val Presets = "api/v1/presets"
+private const val CapabilitiesRoute = "capabilities"
 private const val Files = "api/v1/files"
 private const val Head = "head=1"
 private const val Want = "want"

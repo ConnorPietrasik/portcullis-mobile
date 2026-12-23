@@ -137,4 +137,49 @@
     <string name="servitor_upload_failed">The upload did not land.</string>
     <string name="servitor_upload_cancelled">Cancelled</string>
     <string name="servitor_upload_clear">Clear</string>
+
+    <string name="servitor_new_session">New session</string>
+    <string name="servitor_create_reading">Reading the capabilities…</string>
+    <string name="servitor_create_unreadable">Could not read the capabilities.</string>
+    <string name="servitor_create_failed">The session was not created.</string>
+    <string name="servitor_display_name">Display name</string>
+    <string name="servitor_capabilities">Capabilities</string>
+    <string name="servitor_create_atoms">Custom atoms</string>
+    <string name="servitor_create_prompt">Prompt</string>
+    <string name="servitor_prompt_default">default</string>
+    <string name="servitor_create_button">Create session</string>
+    <string name="servitor_save_as_preset">Save as preset</string>
+    <string name="servitor_preset_id">Id</string>
+    <string name="servitor_preset_title">Title</string>
+    <string name="servitor_save_preset">Save preset</string>
+    <string name="servitor_save_failed">The preset was not saved.</string>
+    <string name="servitor_delete_preset">Delete</string>
+    <string name="servitor_delete_preset_ask">Delete preset %1$s?</string>
+    <string name="servitor_delete_failed">The preset was not deleted.</string>
+    <plurals name="servitor_preset_capabilities">
+        <item quantity="one">%1$d capability</item>
+        <item quantity="other">%1$d capabilities</item>
+    </plurals>
+    <string name="servitor_preset_no_prompt">no prompt</string>
+    <string name="servitor_problem_empty">Pick at least one atom.</string>
+    <string name="servitor_problem_no_tools">The set grants no tools.</string>
+    <string name="servitor_problem_read_only">This set is read-only: pick a prompt.</string>
+    <string name="servitor_problem_browser">A browser atom needs an atom that declares bash.</string>
+    <string name="servitor_name_too_long">The name is longer than 80 characters.</string>
+    <string name="servitor_tools">tools: %1$s</string>
+    <string name="servitor_skills">skills: %1$s</string>
+    <string name="servitor_extensions">extensions: %1$s</string>
+    <string name="servitor_env">env: %1$s</string>
+    <string name="servitor_browser">browser</string>
+    <string name="servitor_lib">lib</string>
+
+    <string name="servitor_launched_with">Launched with</string>
+    <string name="servitor_launched_unreadable">Could not read what this session launched with.</string>
+    <string name="servitor_launched_custom">Custom set</string>
+    <string name="servitor_launched_atoms">Atoms: %1$s</string>
+    <string name="servitor_launched_prompt">Prompt: %1$s</string>
+    <string name="servitor_launched_no_prompt">Prompt: none</string>
+    <string name="servitor_launched_tools">Tools (%1$s): %2$s</string>
+    <string name="servitor_launched_tools_granted">Also granted, not declared: %1$s</string>
+    <string name="servitor_launched_flags">Browser: %1$s · Library: %2$s</string>
 </resources>

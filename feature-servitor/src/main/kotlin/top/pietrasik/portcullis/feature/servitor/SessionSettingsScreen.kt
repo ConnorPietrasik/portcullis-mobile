@@ -37,9 +37,11 @@ import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
+import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.feature.servitor.models.ModelCatalog
 import top.pietrasik.portcullis.feature.servitor.models.ModelEntry
+import top.pietrasik.portcullis.feature.servitor.models.SessionCapabilities
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import java.io.IOException
 
@@ -54,6 +56,7 @@ fun SessionSettingsScreen(
     val scope = rememberCoroutineScope()
     val row = remember(sid) { mutableStateOf<SessionRow?>(null) }
     var catalog by remember(sid) { mutableStateOf(Poll<ModelCatalog>()) }
+    var launched by remember(sid) { mutableStateOf(Poll<SessionCapabilities>()) }
     var readError by remember(sid) { mutableStateOf<PollFailure?>(null) }
     var writeError by remember(sid) { mutableStateOf<PollFailure?>(null) }
     var attempt by remember(sid) { mutableIntStateOf(0) }
@@ -92,6 +95,9 @@ fun SessionSettingsScreen(
                 // before the body is considered.
                 if (report(answer.failure)) return@withLock
                 readError = answer.failure
+                val launchedAnswer = api.sessionCapabilities(sid)
+                launched = launchedAnswer
+                if (report(launchedAnswer.failure)) return@withLock
             }
         } finally {
             refreshing = false
@@ -197,51 +203,62 @@ fun SessionSettingsScreen(
         if (current == null) {
             if (readError == null) Text(stringResource(R.string.servitor_settings_reading))
         } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (editing) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        enabled = !renaming,
-                        singleLine = true,
-                    )
-                    Button(
-                        onClick = ::rename,
-                        enabled = !renaming && draft.trim().isNotEmpty() && draft.trim() != current.displayName,
-                    ) { Text(stringResource(R.string.servitor_rename_save)) }
-                    IconButton(onClick = { editing = false; draft = current.displayName }, enabled = !renaming) {
-                        Icon(
-                            painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.servitor_rename_cancel),
+            Slab(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (editing) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f),
+                            enabled = !renaming,
+                            singleLine = true,
                         )
-                    }
-                } else {
-                    Text(current.displayName, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { draft = current.displayName; editing = true }) {
-                        Icon(
-                            painterResource(R.drawable.ic_edit),
-                            contentDescription = stringResource(R.string.servitor_rename),
-                        )
+                        Button(
+                            onClick = ::rename,
+                            enabled = !renaming && draft.trim().isNotEmpty() && draft.trim() != current.displayName,
+                        ) { Text(stringResource(R.string.servitor_rename_save)) }
+                        IconButton(onClick = { editing = false; draft = current.displayName }, enabled = !renaming) {
+                            Icon(
+                                painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.servitor_rename_cancel),
+                            )
+                        }
+                    } else {
+                        Text(current.displayName, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { draft = current.displayName; editing = true }) {
+                            Icon(
+                                painterResource(R.drawable.ic_edit),
+                                contentDescription = stringResource(R.string.servitor_rename),
+                            )
+                        }
                     }
                 }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(stringResource(R.string.servitor_model))
+                    ModelPicker(current, catalog, switching, ::switchModel, Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.servitor_pinned))
+                    Switch(checked = current.stable, onCheckedChange = ::setStable, enabled = !pinning)
+                }
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.servitor_model))
-                ModelPicker(current, catalog, switching, ::switchModel, Modifier.weight(1f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.servitor_pinned))
-                Switch(checked = current.stable, onCheckedChange = ::setStable, enabled = !pinning)
-            }
+        }
+        launched.body?.let { LaunchedWith(it) }
+        launched.failure?.let {
+            Text(
+                it.wording(R.string.servitor_launched_unreadable),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.clickable { launched = Poll(launched.body) },
+            )
+            TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.servitor_retry)) }
         }
         readError?.let {
             Text(
@@ -258,6 +275,43 @@ fun SessionSettingsScreen(
                 modifier = Modifier.clickable { writeError = null },
             )
         }
+    }
+}
+
+/** What the session launched with, read-only. */
+@Composable
+private fun LaunchedWith(launched: SessionCapabilities) {
+    Slab(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.servitor_launched_with), style = MaterialTheme.typography.titleSmall)
+        Text(launched.preset ?: stringResource(R.string.servitor_launched_custom))
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        val reading = MaterialTheme.typography.bodyMedium
+        buildList {
+            launched.capabilities.takeIf { it.isNotEmpty() }?.let { atoms ->
+                add(stringResource(R.string.servitor_launched_atoms, atoms.joinToString(" · ") { it.id }))
+            }
+            add(
+                stringResource(
+                    R.string.servitor_launched_tools,
+                    launched.tools.mode.value,
+                    launched.tools.declared.joinToString(", "),
+                ),
+            )
+            launched.tools.grantedButNotDeclared.takeIf { it.isNotEmpty() }?.let { granted ->
+                add(stringResource(R.string.servitor_launched_tools_granted, granted.joinToString(", ")))
+            }
+            add(
+                launched.prompt?.let { stringResource(R.string.servitor_launched_prompt, it) }
+                    ?: stringResource(R.string.servitor_launched_no_prompt),
+            )
+            add(
+                stringResource(
+                    R.string.servitor_launched_flags,
+                    if (launched.browser) stringResource(R.string.servitor_yes) else stringResource(R.string.servitor_no),
+                    if (launched.lib) stringResource(R.string.servitor_yes) else stringResource(R.string.servitor_no),
+                ),
+            )
+        }.forEach { line -> Text(line, style = reading, color = muted) }
     }
 }
 

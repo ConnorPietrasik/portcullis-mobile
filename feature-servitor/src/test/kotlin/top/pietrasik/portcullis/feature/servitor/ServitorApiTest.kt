@@ -22,6 +22,8 @@ import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
+import top.pietrasik.portcullis.feature.servitor.models.PresetBody
+import top.pietrasik.portcullis.feature.servitor.models.StartBody
 import top.pietrasik.portcullis.feature.servitor.models.Released
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 
@@ -990,6 +992,92 @@ class ServitorApiTest {
         assertEquals("POST", request.method)
         assertEquals("/api/v1/sessions/s1/stable", request.target)
         assertEquals("""{"stable":false}""", requireNotNull(request.body).utf8())
+    }
+
+    @Test
+    fun `capabilities decode the picker, fresh every time`() = runTest {
+        server.enqueue(MockResponse.Builder().body(fixture("capabilities")).build())
+        server.enqueue(MockResponse.Builder().body(fixture("capabilities")).build())
+
+        val caps = requireNotNull(api.capabilities().body)
+        requireNotNull(api.capabilities().body)
+        assertEquals("read", caps.defaultPreset)
+        assertEquals(listOf("REVIEW.md", "WIDE.md"), caps.prompts)
+        val web = caps.groups.flatMap { it.capabilities }.first { it.id == "web" }
+        assertEquals(listOf("shell"), web.requires)
+        assertEquals(listOf("builtin:mcp"), web.extensions)
+        assertTrue(web.browser)
+        assertEquals(2, caps.presets.size)
+        val first = server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals("/api/v1/capabilities", first.target)
+        assertEquals("/api/v1/capabilities", second.target)
+        assertNull(first.headers["If-None-Match"])
+        assertNull(second.headers["If-None-Match"])
+    }
+
+    @Test
+    fun `a create sends only what was chosen, never a null or a default`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """{"session_id":"s1","slot":"slot1","session_file":null,"config_version":"v7","capabilities":{"capabilities":["read"],"tools":null,"prompt":"REVIEW.md","browser":false,"lib":false,"preset":"read","catalogue_sha":"abc"},"browser":false}""",
+            ).build(),
+        )
+
+        val created = api.createSession(StartBody(preset = "read"))
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions", request.target)
+        assertEquals("""{"preset":"read"}""", requireNotNull(request.body).utf8())
+        assertEquals("s1", requireNotNull(created.body).sessionId)
+    }
+
+    @Test
+    fun `a preset save omits doc and tools and sends the prompt only when given`() = runTest {
+        val saved = """{"id":"mine","title":"Mine","doc":"Mine","tools":null,"capabilities":["shell"],"prompt":null,"origin":"human","sha":"x2"}"""
+        server.enqueue(MockResponse.Builder().body(saved).build())
+        server.enqueue(MockResponse.Builder().body(saved).build())
+
+        api.savePreset(PresetBody(id = "mine", title = "Mine", capabilities = listOf("shell")))
+        api.savePreset(PresetBody(id = "mine", title = "Mine", capabilities = listOf("shell"), prompt = "REVIEW.md"))
+
+        assertEquals(
+            """{"id":"mine","title":"Mine","capabilities":["shell"]}""",
+            requireNotNull(server.takeRequest().body).utf8(),
+        )
+        assertEquals(
+            """{"id":"mine","title":"Mine","capabilities":["shell"],"prompt":"REVIEW.md"}""",
+            requireNotNull(server.takeRequest().body).utf8(),
+        )
+    }
+
+    @Test
+    fun `a preset delete addresses the id and reads the answer back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"deleted":"mine"}""").build())
+
+        assertEquals("mine", requireNotNull(api.deletePreset("mine").body).deleted)
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/v1/presets/mine", request.target)
+    }
+
+    @Test
+    fun `a session's launched-with set decodes`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """{"session_id":"s1","preset":"read","sha":"x1","catalogue_sha":"abc","capabilities":[{"id":"read","title":"Read","group":"reach","doc":"Read files."}],"tools":{"mode":"allowlist","declared":["read"],"granted_but_not_declared":[]},"extensions":[],"skills":[],"prompt":"REVIEW.md","env":[],"browser":false,"lib":true,"mcp":true,"missing_extensions":[],"argv":null}""",
+            ).build(),
+        )
+
+        val launched = requireNotNull(api.sessionCapabilities("s1").body)
+        assertEquals("read", launched.preset)
+        assertEquals(listOf("read"), launched.capabilities.map { it.id })
+        assertEquals("allowlist", launched.tools.mode.value)
+        assertTrue(launched.lib)
+
+        assertEquals("/api/v1/sessions/s1/capabilities", server.takeRequest().target)
     }
 
     private companion object {

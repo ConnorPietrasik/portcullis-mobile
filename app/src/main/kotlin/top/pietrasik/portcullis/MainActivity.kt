@@ -52,6 +52,7 @@ import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
+import top.pietrasik.portcullis.feature.servitor.CreateScreen
 import top.pietrasik.portcullis.feature.servitor.ServitorScreen
 import top.pietrasik.portcullis.feature.servitor.FilesScreen
 import top.pietrasik.portcullis.feature.servitor.ShelvesScreen
@@ -287,7 +288,19 @@ private fun SignedIn(
                     downloads = downloads,
                     uploads = uploads,
                     onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
+                    onOpenCreate = { backStack.add(ServitorCreate) },
                     onOpenShelves = { backStack.add(ServitorShelves) },
+                    onSessionGone = onSessionGone,
+                )
+            }
+            entry<ServitorCreate> {
+                CreateScreen(
+                    api = servitor,
+                    // Drop the form first, so back returns to the list.
+                    onCreated = { created, name ->
+                        if (backStack.lastOrNull() is ServitorCreate) backStack.removeAt(backStack.lastIndex)
+                        backStack.add(ServitorSession(created.sessionId, name ?: created.slot))
+                    },
                     onSessionGone = onSessionGone,
                 )
             }

@@ -28,6 +28,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Servitor : NavKey
 
+@Serializable data object ServitorCreate : NavKey
+
 /** One session's transcript; [name] as of the tap, for the title before the snapshot lands. */
 @Serializable data class ServitorSession(val sid: String, val name: String) : NavKey
 

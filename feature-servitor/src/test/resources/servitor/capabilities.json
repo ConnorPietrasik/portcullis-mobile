@@ -1,0 +1,89 @@
+{
+  "config_version": "v7",
+  "catalogue_sha": "abc123",
+  "default_preset": "read",
+  "prompts": ["REVIEW.md", "WIDE.md"],
+  "read_only_tools": ["find", "grep", "ls", "read"],
+  "groups": [
+    {
+      "id": "reach",
+      "capabilities": [
+        {
+          "id": "read",
+          "title": "Read",
+          "doc": "Read files.",
+          "tools": ["read", "grep", "find", "ls"],
+          "requires": [],
+          "skills": [],
+          "extensions": [],
+          "env": [],
+          "browser": false,
+          "lib": false
+        },
+        {
+          "id": "shell",
+          "title": "Shell",
+          "doc": "Run commands.",
+          "tools": ["bash"],
+          "requires": [],
+          "skills": [],
+          "extensions": [],
+          "env": [],
+          "browser": false,
+          "lib": false
+        },
+        {
+          "id": "web",
+          "title": "Web",
+          "doc": "Browse the web.",
+          "tools": [],
+          "requires": ["shell"],
+          "skills": [],
+          "extensions": ["builtin:mcp"],
+          "env": [],
+          "browser": true,
+          "lib": false
+        }
+      ]
+    },
+    {
+      "id": "knowledge",
+      "capabilities": [
+        {
+          "id": "lib",
+          "title": "Library",
+          "doc": "Read the shared library.",
+          "tools": ["read"],
+          "requires": [],
+          "skills": [],
+          "extensions": [],
+          "env": [],
+          "browser": false,
+          "lib": true
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "read",
+      "title": "Read only",
+      "doc": "Read only",
+      "tools": null,
+      "capabilities": ["read"],
+      "prompt": "REVIEW.md",
+      "origin": "repo",
+      "sha": "x1"
+    },
+    {
+      "id": "mine",
+      "title": "Mine",
+      "doc": "Mine",
+      "tools": null,
+      "capabilities": ["shell"],
+      "prompt": null,
+      "origin": "human",
+      "sha": "x2"
+    }
+  ]
+}
