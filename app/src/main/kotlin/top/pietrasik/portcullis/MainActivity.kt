@@ -284,6 +284,7 @@ private fun SignedIn(
                     api = servitor,
                     seen = seenOutbox,
                     downloads = downloads,
+                    uploads = uploads,
                     onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
                     onOpenShelves = { backStack.add(ServitorShelves) },
                     onSessionGone = onSessionGone,

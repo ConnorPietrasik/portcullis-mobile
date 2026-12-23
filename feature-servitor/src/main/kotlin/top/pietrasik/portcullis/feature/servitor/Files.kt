@@ -61,6 +61,7 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.servitor.models.KeepRow
 import top.pietrasik.portcullis.feature.servitor.models.LibRow
 import top.pietrasik.portcullis.feature.servitor.models.OutboxFile
+import top.pietrasik.portcullis.feature.servitor.models.Renamed
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.UploadRow
 
@@ -71,11 +72,17 @@ internal class SessionFiles {
 
     val state: State<Poll<SessionFileList>> = _state
 
+    /** Whether [state] last came from a delta, which only ever rewrites the outbox. */
+    var delta by mutableStateOf(false)
+        private set
+
     fun refresh(poll: Poll<SessionFileList>) {
+        delta = false
         _state.value = poll
     }
 
     fun delta(listing: SessionFileList) {
+        delta = true
         _state.value = Poll(listing)
     }
 }
@@ -85,6 +92,20 @@ internal val OutboxFile.addressed: String get() = "outbox/$path"
 
 /** The route's address for an upload: the listing's bare `name`, prefixed. */
 internal val UploadRow.addressed: String get() = "uploads/$name"
+
+/** Agent-visible paths of every listed file. */
+internal val SessionFileList.agentPaths: Set<String>
+    get() = outboxPaths + uploads.map { "inbox/${it.name}" }
+
+/** Agent-visible paths of the listed outbox files: the only area a delta rewrites. */
+internal val SessionFileList.outboxPaths: Set<String>
+    get() = outbox.map { "outbox/${it.path}" }.toSet()
+
+/** A rename's agent-visible paths, old to new: `Renamed.from`/`to` are within the area. */
+internal fun Renamed.agentPaths(addressed: String): Pair<String, String> {
+    val area = if (addressed.startsWith("uploads/")) "inbox" else "outbox"
+    return "$area/$from" to "$area/$to"
+}
 
 /** A file's own name, for the Downloads entry: the last path component. */
 internal val OutboxFile.fileName: String get() = path.substringAfterLast('/')
@@ -298,6 +319,8 @@ internal fun FileRow(
     onDelete: () -> Unit,
     onKeep: () -> Unit,
     onSaveToLib: () -> Unit,
+    onAttach: () -> Unit,
+    attached: Boolean,
     downloading: Boolean,
     writing: Boolean = false,
     thumb: ThumbRequest? = null,
@@ -340,6 +363,11 @@ internal fun FileRow(
         menuAt?.let { at ->
             Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
                 DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.servitor_files_attach)) },
+                        enabled = !attached && !downloading && !writing,
+                        onClick = { menuAt = null; onAttach() },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.servitor_files_rename)) },
                         enabled = !downloading && !writing,

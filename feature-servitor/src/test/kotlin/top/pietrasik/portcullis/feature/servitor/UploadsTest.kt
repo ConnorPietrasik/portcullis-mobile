@@ -46,4 +46,58 @@ class UploadsTest {
         assertFalse(isValidUploadName("a/ /b"))
         assertFalse(isValidUploadName("a\u0000b"))
     }
+
+    @Test
+    fun `no attachments sends the text unchanged`() {
+        assertEquals("use it", attachedMessage(emptyList(), "use it"))
+    }
+
+    @Test
+    fun `attachments mark the outgoing text, one line per file`() {
+        assertEquals(
+            "[Attached: inbox/photos/IMG_001.jpg]\n\nuse it",
+            attachedMessage(listOf("inbox/photos/IMG_001.jpg"), "use it"),
+        )
+        assertEquals(
+            "[Attached: inbox/a.bin]\n[Attached: outbox/b.md]\n\nuse it",
+            attachedMessage(listOf("inbox/a.bin", "outbox/b.md"), "use it"),
+        )
+    }
+
+    @Test
+    fun `attachments alone send the markers only`() {
+        assertEquals("[Attached: inbox/a.bin]", attachedMessage(listOf("inbox/a.bin"), ""))
+    }
+
+    @Test
+    fun `attachments dedup by path and remove by path`() {
+        val attachments = Attachments()
+        attachments.add("inbox/a.bin")
+        attachments.add("inbox/a.bin")
+        attachments.add("outbox/b.md")
+        assertEquals(listOf("inbox/a.bin", "outbox/b.md"), attachments.items.value)
+        attachments.removeAll(listOf("inbox/a.bin"))
+        assertEquals(listOf("outbox/b.md"), attachments.items.value)
+    }
+
+    @Test
+    fun `a rename follows the attachment, a retain drops the dead`() {
+        val attachments = Attachments()
+        attachments.add("inbox/a.bin")
+        attachments.add("outbox/b.md")
+        attachments.rename("inbox/a.bin", "inbox/c.bin")
+        assertEquals(listOf("inbox/c.bin", "outbox/b.md"), attachments.items.value)
+        attachments.retain(setOf("inbox/c.bin"))
+        assertEquals(listOf("inbox/c.bin"), attachments.items.value)
+    }
+
+    @Test
+    fun `a delta retain drops dead outbox attachments but keeps inbox ones`() {
+        val attachments = Attachments()
+        attachments.add("inbox/a.bin")
+        attachments.add("outbox/b.md")
+        attachments.add("outbox/gone.md")
+        attachments.retainOutbox(setOf("outbox/b.md"))
+        assertEquals(listOf("inbox/a.bin", "outbox/b.md"), attachments.items.value)
+    }
 }

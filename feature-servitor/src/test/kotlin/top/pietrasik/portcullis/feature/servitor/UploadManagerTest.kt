@@ -17,7 +17,6 @@ import okhttp3.OkHttpClient
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -84,20 +83,22 @@ class UploadManagerTest {
     }
 
     @Test
-    fun `an enqueued upload runs to Done and releases its source`() = runBlocking {
+    fun `an enqueued upload lands, drops its row and releases its source`() = runBlocking {
         val source = CountingSource(byteArrayOf(1))
+        val landed = mutableListOf<String?>()
         enqueueSuccess("a.bin")
         val manager = UploadManager()
-        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", source, 1L)))
+        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", source, 1L)), onDone = { landed += it })
 
-        waitUntil { manager.items.value.single().state is UploadState.Done }
-        assertEquals("a.bin", (manager.items.value.single().state as UploadState.Done).landed)
+        waitUntil { landed.isNotEmpty() }
+        assertEquals(listOf("a.bin"), landed)
+        assertTrue(manager.items.value.isEmpty())
         assertEquals(1, source.releases)
         assertEquals(3, server.requestCount)
     }
 
     @Test
-    fun `a complete whose body is lost finishes Done without a landed name`() = runBlocking {
+    fun `a complete whose body is lost lands without a landed name`() = runBlocking {
         server.enqueue(openResponse())
         server.enqueue(chunkResponse(1))
         // The first complete delivered under a disambiguated name, but its body never arrived.
@@ -107,12 +108,14 @@ class UploadManagerTest {
                 .onResponseBody(SocketEffect.CloseSocket()).build(),
         )
         server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"no such staged upload"}""").build())
+        val landed = mutableListOf<String?>()
         val manager = UploadManager()
-        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", CountingSource(byteArrayOf(1)), 1L)))
+        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", CountingSource(byteArrayOf(1)), 1L)), onDone = { landed += it })
 
-        waitUntil { manager.items.value.single().state is UploadState.Done }
+        waitUntil { landed.isNotEmpty() }
         // Delivered, but the name is unknown: never guess the requested one.
-        assertNull((manager.items.value.single().state as UploadState.Done).landed)
+        assertEquals(listOf<String?>(null), landed)
+        assertTrue(manager.items.value.isEmpty())
         assertEquals(4, server.requestCount)
     }
 
@@ -149,6 +152,7 @@ class UploadManagerTest {
     fun `queued uploads run one at a time`() = runBlocking {
         enqueueSuccess("a.bin")
         enqueueSuccess("b.bin")
+        val landed = mutableListOf<String?>()
         val manager = UploadManager()
         manager.enqueue(
             api, "s1",
@@ -156,9 +160,11 @@ class UploadManagerTest {
                 ReadyUpload("a.bin", CountingSource(byteArrayOf(1)), 1L),
                 ReadyUpload("b.bin", CountingSource(byteArrayOf(2)), 1L),
             ),
+            onDone = { landed += it },
         )
 
-        waitUntil { manager.items.value.all { it.state is UploadState.Done } }
+        waitUntil { landed.size == 2 }
+        assertEquals(listOf("a.bin", "b.bin"), landed)
         assertEquals(6, server.requestCount)
         val targets = (1..6).map { server.takeRequest().target }
         assertEquals(
@@ -178,19 +184,21 @@ class UploadManagerTest {
     fun `cancelling a queued upload keeps it from opening`() = runBlocking {
         val manager = UploadManager()
         val second = CountingSource(byteArrayOf(2))
+        val landed = mutableListOf<String?>()
         manager.enqueue(
             api, "s1",
             listOf(
                 ReadyUpload("a.bin", CountingSource(byteArrayOf(1)), 1L),
                 ReadyUpload("b.bin", second, 1L),
             ),
+            onDone = { landed += it },
         )
         // The first upload is in flight on the held open request; the second is still queued.
         manager.cancel(manager.items.value[1].id)
         assertEquals(UploadState.Cancelled, manager.items.value[1].state)
 
         enqueueSuccess("a.bin")
-        waitUntil { manager.items.value[0].state is UploadState.Done }
+        waitUntil { landed.isNotEmpty() }
         assertEquals(3, server.requestCount)
         // The cancelled row is still retryable, so its source is not released yet.
         assertEquals(0, second.releases)
@@ -199,9 +207,10 @@ class UploadManagerTest {
     @Test
     fun `retry replaces a failed row and consumes its entry`() = runBlocking {
         val source = CountingSource(byteArrayOf(1))
+        val landed = mutableListOf<String?>()
         server.enqueue(MockResponse.Builder().code(400).body("""{"detail":"unsafe name"}""").build())
         val manager = UploadManager()
-        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", source, 1L)))
+        manager.enqueue(api, "s1", listOf(ReadyUpload("a.bin", source, 1L)), onDone = { landed += it })
 
         waitUntil { manager.items.value.single().state is UploadState.Failed }
         val failedId = manager.items.value.single().id
@@ -212,14 +221,12 @@ class UploadManagerTest {
         assertFalse(manager.items.value.single().id == failedId)
 
         enqueueSuccess("a.bin")
-        waitUntil { manager.items.value.single().state is UploadState.Done }
+        waitUntil { landed.isNotEmpty() }
         assertEquals(1, source.releases)
 
-        // The consumed entry cannot be retried again under either id: both calls return
-        // before launching anything, so the counts hold at once.
+        // The consumed entry cannot be retried again: the call returns before launching anything.
         manager.retry(api, "s1", failedId)
-        manager.retry(api, "s1", manager.items.value.single().id)
-        assertEquals(1, manager.items.value.size)
+        assertTrue(manager.items.value.isEmpty())
         assertEquals(4, server.requestCount)
     }
 
@@ -294,6 +301,7 @@ class UploadManagerTest {
     fun `forget cancels queued uploads but lets the running one land`() = runBlocking {
         val uploads = Uploads()
         val second = CountingSource(byteArrayOf(2))
+        val landed = mutableListOf<String?>()
         val manager = uploads.forSid("s1")
         manager.enqueue(
             api, "s1",
@@ -301,6 +309,7 @@ class UploadManagerTest {
                 ReadyUpload("a.bin", CountingSource(byteArrayOf(1)), 1L),
                 ReadyUpload("b.bin", second, 1L),
             ),
+            onDone = { landed += it },
         )
         uploads.forget("s1")
 
@@ -308,7 +317,7 @@ class UploadManagerTest {
         assertEquals(1, second.releases)
 
         enqueueSuccess("a.bin")
-        waitUntil { manager.items.value[0].state is UploadState.Done }
+        waitUntil { landed.isNotEmpty() }
         assertEquals(3, server.requestCount)
         assertTrue(uploads.forSid("s1").items.value.isEmpty())
     }

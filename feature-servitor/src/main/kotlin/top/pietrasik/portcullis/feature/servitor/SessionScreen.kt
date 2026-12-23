@@ -110,6 +110,7 @@ fun SessionScreen(
     val fold = remember(sid) { Fold() }
     val dialogs = remember(sid) { PendingDialogs() }
     val files = remember(sid) { SessionFiles() }
+    val attachments = uploads.attachments(sid)
     val handoff = remember(sid) { mutableStateOf<String?>(null) }
     // Settings half of the ask; a metered link stops asking for bodies it was asking for.
     val categories = openingAsk(bodies.policy(BodyKind.Tools), bodies.policy(BodyKind.Reasoning), link)
@@ -123,6 +124,11 @@ fun SessionScreen(
     var poll by remember(sid) { mutableStateOf(Poll<Transcript>()) }
     OnScreenEffect(api, sid, attempt, reopened) {
         sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files) { reopened++ }.collect { poll = it }
+    }
+    LaunchedEffect(files.state.value.body, files.delta) {
+        files.state.value.body?.let { listed ->
+            if (files.delta) attachments.retainOutbox(listed.outboxPaths) else attachments.retain(listed.agentPaths)
+        }
     }
     RefusalEffect(poll.failure.isSessionGone, onSessionGone)
     RefusalEffect(poll.failure.isReleased, onReleased)
@@ -307,10 +313,16 @@ fun SessionScreen(
         }
         DialogCard(dialogs, answering, forking || stopping, ::answer)
         val uploadManager = uploads.forSid(sid)
+        val attachedItems = attachments.items.value
         UploadProgress(uploadManager, api, sid)
+        AttachedFiles(
+            attachedItems,
+            sending = sending,
+            onRemove = { attachments.remove(it) },
+        )
         UploadPicker(
             api, sid, uploadManager, metering, uploadPicker,
-            onUploaded = {},
+            onUploaded = { landed -> landed?.let { attachments.add("inbox/$it") } },
             onUploadFailure = { failure ->
                 when {
                     failure.isSessionGone -> onSessionGone()
@@ -327,6 +339,8 @@ fun SessionScreen(
             onSendingChange = { sending = it },
             prefill = prefill,
             onPrefill = { prefill = null },
+            attached = attachedItems,
+            onSent = { sent -> attachments.removeAll(sent) },
             onSessionGone = onSessionGone,
             onReleased = onReleased,
             // Said at once, so a `message_start` echo dedups against it; frames own `running`
@@ -744,6 +758,26 @@ private const val BodyChars = 800
 private const val OPEN_MARK = "\u25BE"
 private const val SHUT_MARK = "\u25B8"
 
+@Composable
+private fun AttachedFiles(items: List<String>, sending: Boolean, onRemove: (String) -> Unit) {
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEach { path ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    attachmentMarker(path),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                UploadAction("\u2715", enabled = !sending) { onRemove(path) }
+            }
+        }
+    }
+}
+
 /** One field, and whichever of the three writes the next tap is. */
 @Composable
 private fun Composer(
@@ -755,6 +789,8 @@ private fun Composer(
     onSendingChange: (Boolean) -> Unit,
     prefill: String?,
     onPrefill: () -> Unit,
+    attached: List<String>,
+    onSent: (List<String>) -> Unit,
     onUpload: () -> Unit,
     onSessionGone: () -> Unit,
     onReleased: () -> Unit,
@@ -781,19 +817,20 @@ private fun Composer(
 
     fun send(queue: Boolean) {
         val text = typed.trim()
-        if (sending || busy || text.isEmpty()) return
+        val outgoing = attachedMessage(attached, text)
+        if (sending || busy || outgoing.isEmpty()) return
         onSendingChange(true)
         refused = null
         idle = false
         typed = ""
         // Optimistic: the row is on screen before the answer, so a `message_start` that
         // arrives first dedups against it rather than drawing the same words twice.
-        val said = onSaid(text)
+        val said = onSaid(outgoing)
         scope.launch {
             val answer = when {
-                queue -> api.followUp(sid, text)
-                running -> api.steer(sid, text)
-                else -> api.prompt(sid, text)
+                queue -> api.followUp(sid, outgoing)
+                running -> api.steer(sid, outgoing)
+                else -> api.prompt(sid, outgoing)
             }
             onSendingChange(false)
             val failure = answer.failure
@@ -806,8 +843,17 @@ private fun Composer(
                 refused = failure
                 typed = text // Restored: a retry is a tap, not a retype.
             } else {
-                idle = answer.body?.nothing == true
-                if (idle) onRetract(said) else if (answer.body?.started == true) onStarted()
+                val body = answer.body
+                idle = body?.nothing == true
+                when {
+                    // No disposition: nothing confirmed, so keep the row and the attachments.
+                    body == null -> Unit
+                    idle -> onRetract(said)
+                    else -> {
+                        onSent(attached)
+                        if (body.started) onStarted()
+                    }
+                }
             }
         }
     }
@@ -835,9 +881,9 @@ private fun Composer(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
                 onClick = { send(queue = true) },
-                enabled = running && !sending && !busy && typed.isNotBlank(),
+                enabled = running && !sending && !busy && (typed.isNotBlank() || attached.isNotEmpty()),
             ) { Text(stringResource(R.string.servitor_follow_up)) }
-            Button(onClick = { send(queue = false) }, enabled = !sending && !busy && typed.isNotBlank()) {
+            Button(onClick = { send(queue = false) }, enabled = !sending && !busy && (typed.isNotBlank() || attached.isNotEmpty())) {
                 Text(stringResource(if (running) R.string.servitor_steer else R.string.servitor_send))
             }
         }

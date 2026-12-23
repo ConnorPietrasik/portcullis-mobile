@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -19,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -29,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -56,8 +61,6 @@ data class ReadyUpload(val name: String, val source: UploadSource, val size: Lon
 sealed interface UploadState {
     data object Queued : UploadState
     data class Running(val sent: Long) : UploadState
-    /** [landed] is null when the upload delivered but complete's body was lost, so the server's sanitized or disambiguated name is unknown. */
-    data class Done(val landed: String?) : UploadState
     data class Failed(val failure: PollFailure?) : UploadState
     data object Cancelled : UploadState
 }
@@ -67,13 +70,50 @@ data class UploadItem(val id: Long, val name: String, val size: Long?, val state
 /** One [UploadManager] per session, so leaving and returning does not restart an upload. */
 class Uploads {
     private val bySid = mutableMapOf<String, UploadManager>()
+    private val attachmentsBySid = mutableMapOf<String, Attachments>()
 
     fun forSid(sid: String): UploadManager =
         bySid.getOrPut(sid) { UploadManager() }
 
+    fun attachments(sid: String): Attachments =
+        attachmentsBySid.getOrPut(sid) { Attachments() }
+
     /** Drops a released session's upload state; an upload already running lands on its own. */
     fun forget(sid: String) {
         bySid.remove(sid)?.forget()
+        attachmentsBySid.remove(sid)
+    }
+}
+
+/** Attachments pending on the next send, per session, by agent-visible path (`inbox/…` or `outbox/…`). */
+class Attachments {
+    private val _items = mutableStateOf<List<String>>(emptyList())
+    val items: State<List<String>> = _items
+
+    fun add(path: String) {
+        if (path !in _items.value) _items.value += path
+    }
+
+    fun remove(path: String) {
+        _items.value = _items.value.filter { it != path }
+    }
+
+    fun removeAll(paths: Collection<String>) {
+        _items.value = _items.value.filter { it !in paths }
+    }
+
+    fun rename(from: String, to: String) {
+        if (from == to || from !in _items.value) return
+        _items.value = _items.value.map { if (it == from) to else it }.distinct()
+    }
+
+    fun retain(only: Set<String>) {
+        _items.value = _items.value.filter { it in only }
+    }
+
+    /** Prunes dead outbox attachments only: a delta never rewrites the inbox. */
+    fun retainOutbox(only: Set<String>) {
+        _items.value = _items.value.filter { it.startsWith("inbox/") || it in only }
     }
 }
 
@@ -96,7 +136,7 @@ class UploadManager {
     private class Pending(
         val item: UploadItem,
         val upload: ReadyUpload,
-        val onDone: (UploadItem) -> Unit,
+        val onDone: (String?) -> Unit,
         val onFailure: (PollFailure) -> Unit,
     )
 
@@ -104,7 +144,7 @@ class UploadManager {
         api: ServitorApi,
         sid: String,
         uploads: List<ReadyUpload>,
-        onDone: (UploadItem) -> Unit = {},
+        onDone: (String?) -> Unit = {},
         onFailure: (PollFailure) -> Unit = {},
     ) {
         uploads.forEach { upload ->
@@ -165,21 +205,15 @@ class UploadManager {
             releaseForgotten(pending)
             return
         }
-        val delivered = answer.body
-        // A null body with no failure means complete delivered but its body was lost:
-        // the server may have sanitized or disambiguated the name, so it stays unknown.
-        val finished = when {
-            delivered != null -> UploadItem(pending.item.id, pending.item.name, pending.item.size, UploadState.Done(delivered.name))
-            answer.failure == null -> UploadItem(pending.item.id, pending.item.name, pending.item.size, UploadState.Done(null))
-            else -> UploadItem(pending.item.id, pending.item.name, pending.item.size, UploadState.Failed(answer.failure))
-        }
-        _items.value = _items.value.map { if (it.id == finished.id) finished else it }
         val failure = answer.failure
         if (failure == null) {
+            // A null body means complete delivered but its body was lost, so the landed name is unknown.
             retryable.remove(pending.item.id)
             pending.upload.source.release()
-            pending.onDone(finished)
+            _items.value = _items.value.filter { it.id != pending.item.id }
+            pending.onDone(answer.body?.name)
         } else {
+            setState(pending.item.id, UploadState.Failed(failure))
             releaseForgotten(pending)
             pending.onFailure(failure)
         }
@@ -361,10 +395,11 @@ fun UploadPicker(
     manager: UploadManager,
     metering: NetworkMetering,
     state: UploadPickerState,
-    onUploaded: () -> Unit,
+    onUploaded: (String?) -> Unit,
     onUploadFailure: (PollFailure) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val link by metering.metering.collectAsState()
     var stage by remember(sid) { mutableStateOf<Stage>(Stage.Idle) }
@@ -457,7 +492,18 @@ fun UploadPicker(
                                     row.finalSize,
                                 )
                             },
-                            onDone = { onUploaded() },
+                            onDone = { landed ->
+                                onUploaded(landed)
+                                // Application context: a completed upload can land after the screen is gone.
+                                runCatching {
+                                    Toast.makeText(
+                                        context.applicationContext,
+                                        if (landed != null) resources.getString(R.string.servitor_upload_done, landed)
+                                        else resources.getString(R.string.servitor_upload_done_unknown),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
                             onFailure = onUploadFailure,
                         )
                     },
@@ -532,51 +578,69 @@ fun UploadPicker(
 fun UploadProgress(manager: UploadManager, api: ServitorApi, sid: String) {
     val items = manager.items.value
     if (items.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEach { item ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.name)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(item.name, style = MaterialTheme.typography.bodySmall)
                     when (val state = item.state) {
                         is UploadState.Running -> {
-                            Text(stringResource(R.string.servitor_upload_sending, humanSize(state.sent), humanSize(item.size)))
+                            Text(
+                                stringResource(R.string.servitor_upload_sending, humanSize(state.sent), humanSize(item.size)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = muted,
+                            )
                             if (item.size != null && item.size > 0) {
                                 LinearProgressIndicator(progress = { (state.sent.toFloat() / item.size).coerceIn(0f, 1f) })
                             } else {
                                 LinearProgressIndicator()
                             }
                         }
-                        UploadState.Queued -> Text(stringResource(R.string.servitor_upload_queued))
-                        is UploadState.Done -> Text(
-                            if (state.landed != null) stringResource(R.string.servitor_upload_done, state.landed)
-                            else stringResource(R.string.servitor_upload_done_unknown),
+                        UploadState.Queued -> Text(
+                            stringResource(R.string.servitor_upload_queued),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = muted,
                         )
                         is UploadState.Failed -> Text(
                             (state.failure as? PollFailure.Refused)?.detail?.takeIf(String::isNotBlank)
                                 ?: stringResource(R.string.servitor_upload_failed),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        UploadState.Cancelled -> Text(stringResource(R.string.servitor_upload_cancelled))
+                        UploadState.Cancelled -> Text(
+                            stringResource(R.string.servitor_upload_cancelled),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = muted,
+                        )
                     }
                 }
-                when (item.state) {
-                    UploadState.Queued, is UploadState.Running -> TextButton(
-                        onClick = { manager.cancel(item.id) },
-                    ) { Text(stringResource(R.string.servitor_cancel)) }
+                when {
+                    item.state is UploadState.Queued || item.state is UploadState.Running ->
+                        UploadAction(stringResource(R.string.servitor_cancel)) { manager.cancel(item.id) }
                     else -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (item.state is UploadState.Failed || item.state is UploadState.Cancelled) {
-                            TextButton(onClick = { manager.retry(api, sid, item.id) }) {
-                                Text(stringResource(R.string.servitor_retry))
-                            }
-                        }
-                        TextButton(onClick = { manager.clearFinished(item.id) }) {
-                            Text(stringResource(R.string.servitor_upload_clear))
-                        }
+                        UploadAction(stringResource(R.string.servitor_retry)) { manager.retry(api, sid, item.id) }
+                        UploadAction(stringResource(R.string.servitor_upload_clear)) { manager.clearFinished(item.id) }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun UploadAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clickable(enabled = enabled, interactionSource = null, indication = ripple()) { onClick() }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    )
 }
 
 internal fun humanSize(bytes: Long?): String {
@@ -598,6 +662,15 @@ internal fun isValidUploadName(name: String): Boolean {
     if (name.isBlank() || '\u0000' in name) return false
     val parts = name.split('/', '\\').filter { it.isNotEmpty() }
     return parts.isNotEmpty() && parts.all { it.trim().trimStart('.').isNotEmpty() }
+}
+
+internal fun attachmentMarker(path: String): String = "[Attached: $path]"
+
+/** One marker line per attachment, then the human's text. */
+internal fun attachedMessage(attached: List<String>, text: String): String {
+    if (attached.isEmpty()) return text
+    val markers = attached.joinToString("\n") { attachmentMarker(it) }
+    return if (text.isEmpty()) markers else "$markers\n\n$text"
 }
 
 private const val FallbackName = "upload"

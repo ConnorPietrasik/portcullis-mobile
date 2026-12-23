@@ -55,6 +55,7 @@ fun FilesScreen(
     val context = LocalContext.current
     val uploadPicker = remember(sid) { UploadPickerState() }
     val uploadManager = uploads.forSid(sid)
+    val attachments = uploads.attachments(sid)
     val download = downloads.forSid(context, sid)
     val downloading = download.busy
     var chosen by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
@@ -94,6 +95,7 @@ fun FilesScreen(
             keepFailed = false
             libFailed = false
             seen.markSeen(sid, listed.outbox)
+            attachments.retain(listed.agentPaths)
         }
         answer
     }
@@ -134,8 +136,7 @@ fun FilesScreen(
         libFailed = false
         val refreshed = load()
         if (refreshed.failure == null) refreshed.body?.let { listed ->
-            val live = listed.outbox.map { it.addressed }.toSet() + listed.uploads.map { it.addressed }
-            chosen = chosen.intersect(live)
+            chosen = chosen.intersect(listed.outbox.map { it.addressed }.toSet() + listed.uploads.map { it.addressed })
         }
     }
 
@@ -146,8 +147,13 @@ fun FilesScreen(
         scope.launch {
             try {
                 val answer = api.renameFile(sid, addressed, to)
+                val moved = answer.body
                 when {
-                    answer.body != null -> afterWrite()
+                    moved != null -> {
+                        val (from, renamed) = moved.agentPaths(addressed)
+                        attachments.rename(from, renamed)
+                        afterWrite()
+                    }
                     answer.failure.isSessionGone -> onSessionGone()
                     answer.failure.isNoSuchSession -> onReleased()
                     answer.failure != null -> {
@@ -360,7 +366,7 @@ fun FilesScreen(
     ) {
         TextButton(onClick = { uploadPicker.request++ }) { Text(stringResource(R.string.servitor_upload)) }
         UploadProgress(uploadManager, api, sid)
-        UploadPicker(api, sid, uploadManager, metering, uploadPicker, onUploaded = ::refresh, onUploadFailure = ::onUploadFailure)
+        UploadPicker(api, sid, uploadManager, metering, uploadPicker, onUploaded = { refresh() }, onUploadFailure = ::onUploadFailure)
         ReadingState(
             poll.body,
             poll.failure?.wording(R.string.servitor_files_unreadable),
@@ -386,6 +392,8 @@ fun FilesScreen(
                                 onDelete = { deleting = row.addressed to row.fileName },
                                 onKeep = { storeEpoch++; storing = Storing(row.addressed, row.path, toLib = false) },
                                 onSaveToLib = { storeEpoch++; storing = Storing(row.addressed, row.path, toLib = true) },
+                                onAttach = { attachments.add("outbox/${row.path}") },
+                                attached = "outbox/${row.path}" in attachments.items.value,
                                 writing = writing,
                                 thumb = if (row.mime?.startsWith("image/") == true) row.thumbRequest(sid) else null,
                                 images = images,
@@ -410,6 +418,8 @@ fun FilesScreen(
                                 onDelete = { deleting = row.addressed to row.fileName },
                                 onKeep = { storeEpoch++; storing = Storing(row.addressed, row.name, toLib = false) },
                                 onSaveToLib = { storeEpoch++; storing = Storing(row.addressed, row.name, toLib = true) },
+                                onAttach = { attachments.add("inbox/${row.name}") },
+                                attached = "inbox/${row.name}" in attachments.items.value,
                                 writing = writing,
                                 thumb = if (row.mime.startsWith("image/")) row.thumbRequest(sid) else null,
                                 images = images,

@@ -40,6 +40,7 @@ fun ServitorScreen(
     api: ServitorApi,
     seen: SeenOutbox,
     downloads: Downloads,
+    uploads: Uploads,
     onOpen: (SessionRow) -> Unit,
     onOpenShelves: () -> Unit,
     onSessionGone: () -> Unit,
@@ -71,12 +72,14 @@ fun ServitorScreen(
                     answer.body?.done == true -> {
                         seen.forget(row.id)
                         downloads.forget(row.id)
+                        uploads.forget(row.id)
                         attempt++
                     }
                     answer.failure.isSessionGone -> onSessionGone()
                     answer.failure.isReleased -> {
                         seen.forget(row.id)
                         downloads.forget(row.id)
+                        uploads.forget(row.id)
                         attempt++
                     }
                     answer.failure != null ->

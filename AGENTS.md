@@ -7,6 +7,7 @@ An Android app to allow Portcullis (and everything behind it) to be able to conv
 - Samsung Galaxy S24+ with Android 17 & OneUI 9
 - Always prefer more up-to-date methods / tools; it is currently the end of 2026.
 - Anything version-specific gets checked against the artifact or a source before it's written down
+- Accessibility doesn't matter; the target of the app doesn't use any of that.
 
 ## Constraints
 
