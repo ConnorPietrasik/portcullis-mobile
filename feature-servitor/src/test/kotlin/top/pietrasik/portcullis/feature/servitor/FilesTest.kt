@@ -30,6 +30,35 @@ class FilesTest {
         )
     }
 
+    // Folders are immediate subfolders only, carrying everything underneath; files are
+    // the folder's direct files, newest first — for outbox paths and inbox names alike.
+    @Test
+    fun `outbox and inbox split into folders and direct files`() {
+        val outbox = listOf(
+            OutboxFile("notes/deep/report.md", 5, BigDecimal("3"), null, null, null),
+            OutboxFile("notes/report.md", 5, BigDecimal("2"), null, null, null),
+            OutboxFile("loose.md", 1, BigDecimal("4"), null, null, null),
+        )
+        val folders = foldersIn(outbox, "", { it.path })
+        assertEquals(listOf("notes"), folders.map { it.name })
+        assertEquals(2, folders.single().rows.size)
+        assertEquals(
+            listOf("notes/report.md"),
+            filesIn(outbox, "notes", { it.path }, { it.mtime }).map { it.path },
+        )
+
+        val uploads = listOf(
+            UploadRow("photos/old.jpg", "a", 1, "image/jpeg", BigDecimal("1")),
+            UploadRow("photos/new.jpg", "b", 1, "image/jpeg", BigDecimal("2")),
+            UploadRow("top.jpg", "c", 1, "image/jpeg", BigDecimal("3")),
+        )
+        assertEquals(listOf("photos"), foldersIn(uploads, "", { it.name }).map { it.name })
+        assertEquals(
+            listOf("photos/new.jpg", "photos/old.jpg"),
+            filesIn(uploads, "photos", { it.name }, { it.ts }).map { it.name },
+        )
+    }
+
     @Test
     fun `agent paths split by area, and a delta is flagged until the next fetch`() {
         val listed = SessionFileList(

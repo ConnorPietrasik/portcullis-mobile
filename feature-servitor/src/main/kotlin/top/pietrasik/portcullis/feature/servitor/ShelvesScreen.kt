@@ -298,34 +298,6 @@ fun ShelvesScreen(
 /** A shelf delete awaiting its confirmation: which shelf, the row's `path`, and its size. */
 private data class ShelfDelete(val toLib: Boolean, val path: String, val size: Int)
 
-/** One immediate subfolder of [dir], with every row underneath it. */
-internal data class ShelfFolderEntry<T>(val name: String, val path: String, val rows: List<T>)
-
-internal fun <T> foldersIn(rows: List<T>, dir: String, pathOf: (T) -> String): List<ShelfFolderEntry<T>> {
-    val prefix = if (dir.isEmpty()) "" else "$dir/"
-    return rows.filter { pathOf(it).startsWith(prefix) }
-        .groupBy { pathOf(it).removePrefix(prefix).substringBefore('/') }
-        .filter { (name, under) -> name.isNotEmpty() && under.any { pathOf(it).removePrefix(prefix).contains('/') } }
-        .map { (name, under) -> ShelfFolderEntry(name, prefix + name, under) }
-        .sortedBy { it.name }
-}
-
-internal fun <T> filesIn(rows: List<T>, dir: String, pathOf: (T) -> String, timeOf: (T) -> BigDecimal): List<T> =
-    rows.filter { pathOf(it).substringBeforeLast('/', "") == dir }.sortedByDescending(timeOf)
-
-@Composable
-private fun FolderNav(dir: String, onGo: (String) -> Unit) {
-    if (dir.isEmpty()) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { onGo("") }) { Text(stringResource(R.string.servitor_root)) }
-        dir.split('/').forEachIndexed { index, segment ->
-            Text("/", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val target = dir.split('/').take(index + 1).joinToString("/")
-            TextButton(onClick = { onGo(target) }, enabled = target != dir) { Text(segment) }
-        }
-    }
-}
-
 @Composable
 private fun <T> ShelfFolder(
     rows: List<T>,

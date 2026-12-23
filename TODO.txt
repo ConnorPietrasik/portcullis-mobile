@@ -1,4 +1,3 @@
-Show Servitor outbox folders
 Servitor's build order is in PLAN-servitor.md.
 Add a settings page for poll intervals; include wifi vs cellular settings
 Move the repeated android { ... } boilerplate in the module build.gradle files to a build-logic convention plugin (not a priority for this few modules)

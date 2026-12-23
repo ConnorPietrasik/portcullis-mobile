@@ -1,10 +1,14 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,9 +20,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -59,6 +65,8 @@ fun FilesScreen(
     val download = downloads.forSid(context, sid)
     val downloading = download.busy
     var chosen by remember(sid) { mutableStateOf<Set<String>>(emptySet()) }
+    var outboxDir by remember(sid) { mutableStateOf("") }
+    var inboxDir by remember(sid) { mutableStateOf("") }
     var attempt by remember(sid) { mutableIntStateOf(0) }
     var poll by remember(sid) { mutableStateOf(Poll<SessionFileList>()) }
     var renaming by remember(sid) { mutableStateOf<Pair<String, String>?>(null) }
@@ -89,6 +97,12 @@ fun FilesScreen(
         // A failure may stand a stale cached body: only a fresh answer clears the last
         // write's failure and counts as seen.
         if (answer.failure == null) answer.body?.let { listed ->
+            while (outboxDir.isNotEmpty() && listed.outbox.none { it.path.startsWith("$outboxDir/") }) {
+                outboxDir = outboxDir.substringBeforeLast('/', "")
+            }
+            while (inboxDir.isNotEmpty() && listed.uploads.none { it.name.startsWith("$inboxDir/") }) {
+                inboxDir = inboxDir.substringBeforeLast('/', "")
+            }
             failureText = null
             deleteFailed = false
             renameFailed = false
@@ -377,7 +391,16 @@ fun FilesScreen(
             } else {
                 if (listed.outbox.isNotEmpty()) {
                     FileGroup(stringResource(R.string.servitor_outbox)) {
-                        listed.outbox.forEach { row ->
+                        FolderNav(outboxDir) { outboxDir = it }
+                        val outboxFolders = foldersIn(listed.outbox, outboxDir, { it.path })
+                        val outboxFiles = filesIn(listed.outbox, outboxDir, { it.path }, { it.mtime })
+                        if (outboxFolders.isEmpty() && outboxFiles.isEmpty()) {
+                            EmptyState(stringResource(R.string.servitor_folder_empty))
+                        }
+                        outboxFolders.forEach { folder ->
+                            FolderRow(folder.name, folder.rows.size, folder.rows.sumOf { it.propertySize }) { outboxDir = folder.path }
+                        }
+                        outboxFiles.forEach { row ->
                             FileRow(
                                 id = row.addressed,
                                 name = row.fileName,
@@ -403,7 +426,16 @@ fun FilesScreen(
                 }
                 if (listed.uploads.isNotEmpty()) {
                     FileGroup(stringResource(R.string.servitor_inbox)) {
-                        listed.uploads.forEach { row ->
+                        FolderNav(inboxDir) { inboxDir = it }
+                        val inboxFolders = foldersIn(listed.uploads, inboxDir, { it.name })
+                        val inboxFiles = filesIn(listed.uploads, inboxDir, { it.name }, { it.ts })
+                        if (inboxFolders.isEmpty() && inboxFiles.isEmpty()) {
+                            EmptyState(stringResource(R.string.servitor_folder_empty))
+                        }
+                        inboxFolders.forEach { folder ->
+                            FolderRow(folder.name, folder.rows.size, folder.rows.sumOf { it.propertySize }) { inboxDir = folder.path }
+                        }
+                        inboxFiles.forEach { row ->
                             FileRow(
                                 id = row.addressed,
                                 name = row.fileName,
@@ -494,6 +526,30 @@ fun FilesScreen(
 
 /** A keep or a save-to-lib awaiting its name: the source address, its own name, and the shelf. */
 private data class Storing(val addressed: String, val current: String, val toLib: Boolean)
+
+@Composable
+private fun FolderRow(name: String, count: Int, bytes: Int, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_folder),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp),
+        )
+        Column {
+            Text(name, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                LocalResources.current.getQuantityString(R.plurals.servitor_file_count, count, count) + " · " + fmtBytes(bytes),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 private fun FileGroup(title: String, content: @Composable () -> Unit) {

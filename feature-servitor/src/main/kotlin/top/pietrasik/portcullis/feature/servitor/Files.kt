@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -50,6 +51,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import java.io.OutputStream
+import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +117,35 @@ internal val UploadRow.fileName: String get() = name.substringAfterLast('/')
 internal val KeepRow.fileName: String get() = path.substringAfterLast('/')
 
 internal val LibRow.fileName: String get() = path.substringAfterLast('/')
+
+/** One immediate subfolder of [dir], with every row underneath it. */
+internal data class FolderEntry<T>(val name: String, val path: String, val rows: List<T>)
+
+internal fun <T> foldersIn(rows: List<T>, dir: String, pathOf: (T) -> String): List<FolderEntry<T>> {
+    val prefix = if (dir.isEmpty()) "" else "$dir/"
+    return rows.filter { pathOf(it).startsWith(prefix) }
+        .groupBy { pathOf(it).removePrefix(prefix).substringBefore('/') }
+        .filter { (name, under) -> name.isNotEmpty() && under.any { pathOf(it).removePrefix(prefix).contains('/') } }
+        .map { (name, under) -> FolderEntry(name, prefix + name, under) }
+        .sortedBy { it.name }
+}
+
+internal fun <T> filesIn(rows: List<T>, dir: String, pathOf: (T) -> String, timeOf: (T) -> BigDecimal): List<T> =
+    rows.filter { pathOf(it).substringBeforeLast('/', "") == dir }.sortedByDescending(timeOf)
+
+@Composable
+internal fun FolderNav(dir: String, onGo: (String) -> Unit) {
+    if (dir.isEmpty()) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { onGo("") }) { Text(stringResource(R.string.servitor_root)) }
+        val segments = dir.split('/')
+        segments.forEachIndexed { index, segment ->
+            Text("/", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val target = segments.take(index + 1).joinToString("/")
+            TextButton(onClick = { onGo(target) }, enabled = target != dir) { Text(segment) }
+        }
+    }
+}
 
 /** Outbox versions the human has seen, per session. */
 class SeenOutbox {
