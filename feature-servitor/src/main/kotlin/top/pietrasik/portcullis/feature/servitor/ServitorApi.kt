@@ -38,6 +38,12 @@ import top.pietrasik.portcullis.feature.servitor.models.ForkBody
 import top.pietrasik.portcullis.feature.servitor.models.Forked
 import top.pietrasik.portcullis.feature.servitor.models.KeepBody
 import top.pietrasik.portcullis.feature.servitor.models.Kept
+import top.pietrasik.portcullis.feature.servitor.models.Learning
+import top.pietrasik.portcullis.feature.servitor.models.LearningFile
+import top.pietrasik.portcullis.feature.servitor.models.LearningWrite
+import top.pietrasik.portcullis.feature.servitor.models.Learnings
+import top.pietrasik.portcullis.feature.servitor.models.LearningsAcceptBody
+import top.pietrasik.portcullis.feature.servitor.models.LearningsBody
 import top.pietrasik.portcullis.feature.servitor.models.Lib
 import top.pietrasik.portcullis.feature.servitor.models.Messages
 import top.pietrasik.portcullis.feature.servitor.models.ModelBody
@@ -95,6 +101,9 @@ class ServitorApi(
 
     /** One Held per session's model catalog. */
     private val modelHeld = ConcurrentHashMap<String, Held<ModelCatalog>>()
+
+    /** One Held per `GET /learnings` filter, keyed by status value; "" is the unfiltered one. */
+    private val learningHeld = ConcurrentHashMap<String, Held<Learnings>>()
 
     /** A stored file's bytes outlast a poll's; the download client waits for them. */
     private val downloading = api.withReadTimeout(Duration.ofSeconds(DOWNLOADING_SEC))
@@ -507,6 +516,62 @@ class ServitorApi(
         api.send(libHeld.revalidating(Request.Builder().url(libShelfUrl())).build(), Lib.serializer())
             .also { libHeld.remember(it) }
 
+    /** The queue and the installed ledgers, revalidating per status filter. */
+    suspend fun learnings(status: Learning.Status? = null): Poll<Learnings> {
+        val held = learningHeld.computeIfAbsent(status?.value ?: "") { Held() }
+        return once(held.body) {
+            api.send(
+                held.revalidating(Request.Builder().url(learningsUrl(status))).build(),
+                Learnings.serializer(),
+            ).also { held.remember(it) }
+        }
+    }
+
+    /** Installs proposals into the library; a [host] retargets every id in the batch. */
+    suspend fun acceptLearnings(ids: List<String>, host: String? = null): Poll<LearningWrite> =
+        write(
+            learningsRoot().newBuilder().addPathSegment(AcceptRoute).build(),
+            apiJson.encodeToString(
+                LearningsAcceptBody.serializer(),
+                LearningsAcceptBody(ids, host?.takeIf(String::isNotBlank)),
+            ),
+            LearningWrite.serializer(),
+        )
+
+    /** Refuses proposals; the rows stay decided. */
+    suspend fun rejectLearnings(ids: List<String>): Poll<LearningWrite> =
+        write(
+            learningsRoot().newBuilder().addPathSegment(RejectRoute).build(),
+            apiJson.encodeToString(LearningsBody.serializer(), LearningsBody(ids)),
+            LearningWrite.serializer(),
+        )
+
+    /** Puts decided rows back to pending. */
+    suspend fun restoreLearnings(ids: List<String>): Poll<LearningWrite> =
+        write(
+            learningsRoot().newBuilder().addPathSegment(RestoreRoute).build(),
+            apiJson.encodeToString(LearningsBody.serializer(), LearningsBody(ids)),
+            LearningWrite.serializer(),
+        )
+
+    /** Drops one installed fact; its queue row is marked rejected. */
+    suspend fun pruneInstalled(host: String, learningId: String): Poll<LearningFile> = once {
+        api.send(
+            Request.Builder().url(
+                learningsRoot().newBuilder()
+                    .addPathSegment(InstalledRoute).addPathSegment(host).addPathSegment(learningId).build(),
+            ).delete().build(),
+            LearningFile.serializer(),
+        )
+    }
+
+    private fun learningsUrl(status: Learning.Status?): HttpUrl =
+        learningsRoot().newBuilder().apply {
+            status?.let { addQueryParameter(StatusQuery, it.value) }
+        }.build()
+
+    private fun learningsRoot() = requireNotNull(base.resolve(LearningsPath)) { "servitor base must be absolute: $base" }
+
     /** Keeps [addressed] past the session. [asName] null keeps the source's own name. */
     suspend fun keepFile(sid: String, addressed: String, asName: String? = null): Poll<StoredRow> =
         write(
@@ -715,6 +780,12 @@ private const val Accept = "Accept"
 private const val EventStream = "text/event-stream"
 private const val Sessions = "api/v1/sessions"
 private const val CapabilitiesPath = "api/v1/capabilities"
+private const val LearningsPath = "api/v1/learnings"
+private const val StatusQuery = "status"
+private const val AcceptRoute = "accept"
+private const val RejectRoute = "reject"
+private const val RestoreRoute = "restore"
+private const val InstalledRoute = "installed"
 private const val Presets = "api/v1/presets"
 private const val CapabilitiesRoute = "capabilities"
 private const val Files = "api/v1/files"

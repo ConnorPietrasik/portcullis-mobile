@@ -42,5 +42,8 @@ import kotlinx.serialization.Serializable
 /** The keep and library shelves, across sessions. */
 @Serializable data object ServitorShelves : NavKey
 
+/** The learnings queue, across sessions. */
+@Serializable data object ServitorLearnings : NavKey
+
 /** The picture tool: local work, but it rides the same stack as everything else. */
 @Serializable data object Shrink : NavKey

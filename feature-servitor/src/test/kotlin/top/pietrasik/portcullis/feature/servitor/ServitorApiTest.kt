@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import java.io.ByteArrayInputStream
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
+import top.pietrasik.portcullis.feature.servitor.models.Learning
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
 import top.pietrasik.portcullis.feature.servitor.models.PresetBody
 import top.pietrasik.portcullis.feature.servitor.models.StartBody
@@ -1078,6 +1080,95 @@ class ServitorApiTest {
         assertTrue(launched.lib)
 
         assertEquals("/api/v1/sessions/s1/capabilities", server.takeRequest().target)
+    }
+
+    @Test
+    fun `learnings filter by status and carry the installed ledgers unfiltered`() = runTest {
+        server.enqueue(MockResponse.Builder().body(fixture("learnings")).build())
+
+        val answer = requireNotNull(api.learnings(Learning.Status.pending).body)
+
+        assertEquals("/api/v1/learnings?status=pending", server.takeRequest().target)
+        assertEquals(2, answer.learnings.size)
+        assertEquals(listOf("a1b2c3d4e5f6"), answer.installed["jobs.example.com"]?.map { it.id })
+        assertEquals(1, answer.counts.pending)
+        assertEquals(1, answer.counts.accepted)
+    }
+
+    @Test
+    fun `learnings revalidate per status, each filter holding its own validator`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"pending-7\"").body(fixture("learnings")).build())
+        server.enqueue(MockResponse.Builder().code(304).build())
+        server.enqueue(MockResponse.Builder().body(fixture("learnings")).build())
+
+        val first = api.learnings(Learning.Status.pending)
+        val second = api.learnings(Learning.Status.pending)
+        val other = api.learnings(Learning.Status.accepted)
+
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals("\"pending-7\"", server.takeRequest().headers["If-None-Match"])
+        assertEquals(first.body, second.body)
+        // A different filter has no validator yet, so it asks unconditionally.
+        val otherRequest = server.takeRequest()
+        assertNull(otherRequest.headers["If-None-Match"])
+        assertEquals("/api/v1/learnings?status=accepted", otherRequest.target)
+        assertNotNull(other.body)
+    }
+
+    @Test
+    fun `the unfiltered listing revalidates too, under its own Held`() = runTest {
+        server.enqueue(MockResponse.Builder().addHeader("ETag", "\"all-7\"").body(fixture("learnings")).build())
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.learnings()
+        val second = api.learnings()
+
+        assertEquals("/api/v1/learnings", server.takeRequest().target)
+        assertEquals("\"all-7\"", server.takeRequest().headers["If-None-Match"])
+        assertEquals(first.body, second.body)
+    }
+
+    @Test
+    fun `accepting sends the ids and one retargeting host, a blank host goes as none`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"accepted":["a1b2c3d4e5f6"],"counts":{"pending":0,"accepted":1,"rejected":0}} """).build())
+        server.enqueue(MockResponse.Builder().body("""{"accepted":["a1b2c3d4e5f6"],"counts":{"pending":0,"accepted":1,"rejected":0}} """).build())
+
+        val moved = requireNotNull(api.acceptLearnings(listOf("a1b2c3d4e5f6"), "boards.example.com").body)
+        assertEquals(listOf("a1b2c3d4e5f6"), moved.accepted)
+        val retargeted = server.takeRequest()
+        assertEquals("/api/v1/learnings/accept", retargeted.target)
+        assertEquals("""{"ids":["a1b2c3d4e5f6"],"host":"boards.example.com"}""", retargeted.body?.utf8())
+
+        api.acceptLearnings(listOf("a1b2c3d4e5f6"), "  ")
+        assertEquals("""{"ids":["a1b2c3d4e5f6"]}""", server.takeRequest().body?.utf8())
+    }
+
+    @Test
+    fun `reject and restore answer with the rows that moved`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"rejected":["a1b2c3d4e5f6"],"counts":{"pending":0,"accepted":0,"rejected":1}} """).build())
+        server.enqueue(MockResponse.Builder().body("""{"pending":["a1b2c3d4e5f6"],"counts":{"pending":1,"accepted":0,"rejected":0}} """).build())
+
+        val refused = requireNotNull(api.rejectLearnings(listOf("a1b2c3d4e5f6")).body)
+        assertEquals(listOf("a1b2c3d4e5f6"), refused.rejected)
+        assertEquals("/api/v1/learnings/reject", server.takeRequest().target)
+
+        val restored = requireNotNull(api.restoreLearnings(listOf("a1b2c3d4e5f6")).body)
+        assertEquals(listOf("a1b2c3d4e5f6"), restored.pending)
+        assertEquals("/api/v1/learnings/restore", server.takeRequest().target)
+    }
+
+    @Test
+    fun `pruning an installed fact deletes by host and id`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body("""{"path":"lib/jobs/apply/learnings/jobs.example.com.jsonl","entries":0,"wrote":true,"freed":1,"pruned":1,"answered":true} """).build(),
+        )
+
+        val pruned = requireNotNull(api.pruneInstalled("jobs.example.com", "a1b2c3d4e5f6").body)
+
+        assertEquals(1, pruned.pruned)
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/v1/learnings/installed/jobs.example.com/a1b2c3d4e5f6", request.target)
     }
 
     private companion object {

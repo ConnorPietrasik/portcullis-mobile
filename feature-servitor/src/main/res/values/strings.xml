@@ -182,4 +182,39 @@
     <string name="servitor_launched_tools">Tools (%1$s): %2$s</string>
     <string name="servitor_launched_tools_granted">Also granted, not declared: %1$s</string>
     <string name="servitor_launched_flags">Browser: %1$s · Library: %2$s</string>
+
+    <string name="servitor_learnings">Learnings</string>
+    <string name="servitor_learnings_reading">Reading the learnings…</string>
+    <string name="servitor_learnings_unreadable">Could not read the learnings.</string>
+    <string name="servitor_learnings_counts">%1$d waiting · %2$d installed · %3$d refused</string>
+    <string name="servitor_learnings_all">All</string>
+    <string name="servitor_learnings_pending">Pending</string>
+    <string name="servitor_learnings_accepted">Accepted</string>
+    <string name="servitor_learnings_rejected">Rejected</string>
+    <string name="servitor_learnings_pending_empty">Nothing waiting. When an agent verifies something about a job board, it records it here for you.</string>
+    <string name="servitor_learnings_empty">Nothing here yet.</string>
+    <string name="servitor_learnings_accept">Accept</string>
+    <string name="servitor_learnings_reject">Reject</string>
+    <string name="servitor_learnings_accept_all">Accept all</string>
+    <string name="servitor_learnings_restore">Restore</string>
+    <string name="servitor_learnings_other_host">Other host…</string>
+    <string name="servitor_learnings_other_host_title">Accept under another host</string>
+    <string name="servitor_learnings_other_host_label">Host to file it under</string>
+    <string name="servitor_learnings_accept_there">Accept there</string>
+    <string name="servitor_learnings_installed_heading">Installed — what every session reads</string>
+    <string name="servitor_learnings_installed_empty">No installed notes yet. They live in the library, one file per host, and they are yours to prune.</string>
+    <string name="servitor_learnings_prune">Prune</string>
+    <string name="servitor_learnings_hits">×%1$d</string>
+    <string name="servitor_learnings_already">Already installed for %1$s</string>
+    <string name="servitor_learnings_duplicate">Same command as %1$s</string>
+    <string name="servitor_learnings_known_from">Already in %1$s</string>
+    <string name="servitor_learnings_session_gone">Session gone</string>
+    <plurals name="servitor_learnings_installed_count">
+        <item quantity="one">Installed 1 note.</item>
+        <item quantity="other">Installed %1$d notes.</item>
+    </plurals>
+    <string name="servitor_learnings_rejected_note">Refused.</string>
+    <string name="servitor_learnings_restored_note">Back in the queue.</string>
+    <string name="servitor_learnings_pruned_note">Pruned.</string>
+    <string name="servitor_learnings_write_failed">That did not happen.</string>
 </resources>

@@ -47,6 +47,7 @@ fun ServitorScreen(
     onOpen: (SessionRow) -> Unit,
     onOpenCreate: () -> Unit,
     onOpenShelves: () -> Unit,
+    onOpenLearnings: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
     // Nothing here polls: the stream says when the list moved, and these two counters restart the
@@ -121,6 +122,13 @@ fun ServitorScreen(
                 Icon(
                     painterResource(R.drawable.ic_library),
                     contentDescription = stringResource(R.string.servitor_kept_files),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(onClick = onOpenLearnings) {
+                Icon(
+                    painterResource(R.drawable.ic_note),
+                    contentDescription = stringResource(R.string.servitor_learnings),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
