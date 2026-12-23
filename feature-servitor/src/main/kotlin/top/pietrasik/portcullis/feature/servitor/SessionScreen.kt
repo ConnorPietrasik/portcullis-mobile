@@ -98,6 +98,7 @@ fun SessionScreen(
     sid: String,
     name: String,
     bodies: Bodies,
+    frames: FramesPref,
     metering: NetworkMetering,
     seen: SeenOutbox,
     uploads: Uploads,
@@ -115,6 +116,7 @@ fun SessionScreen(
     val attachments = uploads.attachments(sid)
     val handoff = remember(sid) { mutableStateOf<String?>(null) }
     val row = remember(sid) { mutableStateOf<SessionRow?>(null) }
+    val browser = remember(sid) { BrowserView() }
     // Settings half of the ask; a metered link stops asking for bodies it was asking for.
     val categories = openingAsk(bodies.policy(BodyKind.Tools), bodies.policy(BodyKind.Reasoning), link)
     // Live ask: sessionDetail compares each change entry by entry, so a `think:` buy
@@ -126,7 +128,7 @@ fun SessionScreen(
     var attempt by remember(sid) { mutableIntStateOf(0) }
     var poll by remember(sid) { mutableStateOf(Poll<Transcript>()) }
     OnScreenEffect(api, sid, attempt, reopened) {
-        sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files, row) { reopened++ }.collect { poll = it }
+        sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files, row, browser, frames.on) { reopened++ }.collect { poll = it }
     }
     LaunchedEffect(files.state.value.body, files.delta) {
         files.state.value.body?.let { listed ->
@@ -260,6 +262,14 @@ fun SessionScreen(
         }
     }
 
+    fun setFrames(on: Boolean) {
+        frames.choose(on)
+        if (!on) browser.clear()
+        scope.launch {
+            if (api.browserWatch(sid, on).body != null && on) browser.markTold()
+        }
+    }
+
     fun abort() {
         if (stopping || forking) return
         dismiss()
@@ -294,6 +304,9 @@ fun SessionScreen(
         },
     ) {
         val failure = poll.failure
+        if (row.value?.browser == true) {
+            BrowserStrip(browser, frames.on.value, onOpen = { setFrames(true) }, onClose = { setFrames(false) })
+        }
         Column(Modifier.weight(1f)) {
             val rows = transcript.rows
             ReadingState(

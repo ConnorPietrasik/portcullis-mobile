@@ -28,6 +28,9 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
+import top.pietrasik.portcullis.feature.servitor.models.BrowserStatus
+import top.pietrasik.portcullis.feature.servitor.models.BrowserWatch
+import top.pietrasik.portcullis.feature.servitor.models.BrowserWatchBody
 import top.pietrasik.portcullis.feature.servitor.models.Capabilities
 import top.pietrasik.portcullis.feature.servitor.models.Delivered
 import top.pietrasik.portcullis.feature.servitor.models.Deleted
@@ -74,6 +77,7 @@ import top.pietrasik.portcullis.feature.servitor.models.StableBody
 import top.pietrasik.portcullis.feature.servitor.models.StartBody
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
 import top.pietrasik.portcullis.feature.servitor.models.StoredRow
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -166,6 +170,36 @@ class ServitorApi(
     /** Deletes a human-saved preset; a shipped one answers 409, an unknown id 404. */
     suspend fun deletePreset(presetId: String): Poll<Deleted> = once {
         api.send(Request.Builder().url(presetsUrl().newBuilder().addPathSegment(presetId).build()).delete().build(), Deleted.serializer())
+    }
+
+    /** The browser's live state. No ETag, so always fresh. */
+    suspend fun browserStatus(sid: String): Poll<BrowserStatus> = once {
+        api.send(get(route(sid, BrowserRoute)).build(), BrowserStatus.serializer())
+    }
+
+    /** Asks for, or stops, the session's frame cast. */
+    suspend fun browserWatch(sid: String, on: Boolean): Poll<BrowserWatch> =
+        write(
+            route(sid, BrowserRoute, Watch),
+            apiJson.encodeToString(BrowserWatchBody.serializer(), BrowserWatchBody(on)),
+            BrowserWatch.serializer(),
+        )
+
+    /** One frame's JPEG, by the sequence a `browser_frame` pointer named. A 404 is a rolled-over seq. */
+    suspend fun browserFrame(sid: String, seq: Int): Poll<ByteArray> {
+        val out = ByteArrayOutputStream()
+        val answer = try {
+            api.copyTo(Request.Builder().url(route(sid, BrowserRoute, Frame, seq.toString())).build(), out)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            return Poll(failure = PollFailure.Unreachable(cause))
+        }
+        return when (answer) {
+            is ApiResponse.Success -> Poll(out.toByteArray())
+            is ApiResponse.Refused -> Poll(failure = answer.pollFailure())
+            else -> Poll(failure = PollFailure.Unreachable(IOException("frame answered ${answer::class.simpleName}")))
+        }
     }
 
     /** What the session was launched with. It never moves afterwards, so it is read, not held. */
@@ -788,6 +822,9 @@ private const val RestoreRoute = "restore"
 private const val InstalledRoute = "installed"
 private const val Presets = "api/v1/presets"
 private const val CapabilitiesRoute = "capabilities"
+private const val BrowserRoute = "browser"
+private const val Watch = "watch"
+private const val Frame = "frame"
 private const val Files = "api/v1/files"
 private const val Head = "head=1"
 private const val Want = "want"

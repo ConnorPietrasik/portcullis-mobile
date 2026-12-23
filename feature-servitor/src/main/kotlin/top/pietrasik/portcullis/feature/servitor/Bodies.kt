@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.pietrasik.portcullis.core.network.Metering
 
-private val Context.servitorStore by preferencesDataStore(name = "servitor")
+internal val Context.servitorStore by preferencesDataStore(name = "servitor")
 
 /** The two kinds of body the phone can be told to stop asking for. */
 enum class BodyKind { Tools, Reasoning }

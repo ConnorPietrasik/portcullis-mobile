@@ -58,6 +58,15 @@ class SessionDetailTest {
     /** Row reads in order; unqueued reads answer with the current row. */
     private val rowAnswers = ConcurrentLinkedQueue<MockResponse>()
 
+    /** Browser status reads in order; unqueued reads answer with the fixture status. */
+    private val browserAnswers = ConcurrentLinkedQueue<MockResponse>()
+
+    /** Watch answers in order; unqueued asks answer watching. */
+    private val watchAnswers = ConcurrentLinkedQueue<MockResponse>()
+
+    /** Frame answers in order; unqueued fetches answer with un-decodable bytes. */
+    private val frameAnswers = ConcurrentLinkedQueue<MockResponse>()
+
     /** Every path asked for, in order: a held stream makes `takeRequest` racy. */
     private val asked = ConcurrentLinkedQueue<String>()
 
@@ -92,6 +101,9 @@ class SessionDetailTest {
                     path.endsWith("/events") -> streams.poll()?.let { answer(it, EventStream) } ?: hold()
                     path.endsWith("/dialogs") -> dialogAnswers.poll() ?: answer("{\"dialogs\":[]}")
                     path.endsWith("/files") -> fileAnswers.poll() ?: answer(fixture("files"))
+                    path.endsWith("/browser/watch") -> watchAnswers.poll() ?: answer("""{"watching":true,"subject":null}""")
+                    "/browser/frame/" in path -> frameAnswers.poll() ?: MockResponse.Builder().body(okio.Buffer().write(byteArrayOf(1, 2, 3))).build()
+                    path.endsWith("/browser") -> browserAnswers.poll() ?: answer(browserStatusJson)
                     else -> rowAnswers.poll() ?: answer(apiJson.encodeToString(SessionRow.serializer(), row))
                 }
             }
@@ -525,6 +537,103 @@ class SessionDetailTest {
         attach.cancel()
 
         assertEquals("captcha at the login", badge.value)
+    }
+
+    private val browserStatusJson =
+        """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
+
+    @Test
+    fun `the browser status is read on attach`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+
+        val attach = launched()
+        val read = awaitAsked { it.endsWith("/browser") }
+
+        attach.cancel()
+        assertEquals("/api/v1/sessions/$sid/browser", read)
+    }
+
+    @Test
+    fun `a browser_up frame re-reads the status`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: browser_up\ndata: {}" + "\n\n")
+
+        val attach = launched()
+        awaitAskedCount({ it.endsWith("/browser") }, 2)
+        attach.cancel()
+    }
+
+    @Test
+    fun `a browser_frame pointer is told and fetched by seq`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: browser_frame\ndata: {\"seq\":7,\"gen\":1,\"w\":480,\"h\":300,\"bytes\":123,\"url\":\"https://example.test\",\"title\":\"Example\"}" + "\n\n")
+
+        val browser = BrowserView()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), browser = browser, framesOn = mutableStateOf(true)) {}.collect { }
+        }
+        awaitAsked { it.endsWith("/browser/watch") }
+        val fetched = awaitAsked { it.contains("/browser/frame/7") }
+        attach.cancel()
+
+        assertTrue(fetched.contains("/browser/frame/7"), fetched)
+        assertEquals(7, browser.pointer.value?.seq)
+    }
+
+    @Test
+    fun `a reconnect re-tells the watch`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: browser_frame\ndata: {\"seq\":7,\"gen\":1,\"w\":480,\"h\":300,\"bytes\":123,\"url\":\"https://example.test\",\"title\":\"Example\"}" + "\n\n")
+
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), browser = BrowserView(), framesOn = mutableStateOf(true)) {}.collect { }
+        }
+        awaitAskedCount({ it.endsWith("/browser/watch") }, 2)
+        attach.cancel()
+    }
+
+    @Test
+    fun `a failed attach drops the last browser view`() = runBlocking {
+        val browser = BrowserView()
+        browser.accept(BrowserPointer(1, 1, 480, 300, "https://example.test", "Example"))
+
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), browser = browser) {}.collect { }
+        }
+        withTimeout(AwaitMillis) {
+            while (browser.pointer.value != null) delay(AwaitStepMillis)
+        }
+        attach.cancel()
+
+        assertNull(browser.pointer.value)
+    }
+
+    @Test
+    fun `browser_frame_off drops the pointer and re-reads the status`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: browser_frame\ndata: {\"seq\":7,\"gen\":1,\"w\":480,\"h\":300,\"bytes\":123,\"url\":\"https://example.test\",\"title\":\"Example\"}" + "\n\nid: 43\nevent: browser_frame_off\ndata: {}" + "\n\n")
+
+        val browser = BrowserView()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), browser = browser, framesOn = mutableStateOf(true)) {}.collect { }
+        }
+        // The off is processed off the signals loop, and its fetch may be cancelled before it
+        // reaches the server, so neither is awaited: `told` is the completion signal — true once
+        // the attach's ask lands, false only when the off clears it.
+        withTimeout(AwaitMillis) {
+            while (!browser.told) delay(AwaitStepMillis)
+        }
+        awaitAskedCount({ it.endsWith("/browser") }, 2)
+        withTimeout(AwaitMillis) {
+            while (browser.told || browser.pointer.value != null) delay(AwaitStepMillis)
+        }
+        // The stream ends after these frames, so a reconnect re-tells: cancel before it can.
+        attach.cancel()
+
+        assertNull(browser.pointer.value)
+        // An off clears the tell-mark without re-telling: the attach's one ask stands.
+        assertFalse(browser.told)
+        assertEquals(1, asked.count { it.endsWith("/browser/watch") }, asked.joinToString())
     }
 
     private val dialogsBody =

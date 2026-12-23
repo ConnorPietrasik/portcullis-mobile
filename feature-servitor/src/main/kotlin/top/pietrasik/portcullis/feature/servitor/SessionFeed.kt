@@ -62,6 +62,8 @@ fun sessionFeed(api: ServitorApi, onGap: () -> Unit): Flow<Poll<SessionList>> = 
                     )
                 }
 
+                is StreamUpdate.Reconnected -> Unit
+
                 // A refusal stands the list under itself, so one that lands during the first read
                 // waits for it.
                 is StreamUpdate.Failed -> {

@@ -3,8 +3,11 @@ package top.pietrasik.portcullis.feature.servitor
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.flow.Flow
@@ -722,6 +725,8 @@ internal fun sessionDetail(
     handoff: MutableState<String?>,
     files: SessionFiles = SessionFiles(),
     row: MutableState<SessionRow?>? = null,
+    browser: BrowserView = BrowserView(),
+    framesOn: State<Boolean> = mutableStateOf(false),
     onGap: () -> Unit,
 ): Flow<Poll<Transcript>> = channelFlow {
     var snapshotAsk = ask.value
@@ -751,12 +756,15 @@ internal fun sessionDetail(
     // covers any run the tail would miss.
     val listed = api.messages(sid, snapshotAsk)
     val answered = api.session(sid)
+    val browserCapable = answered.body?.browser == true
     fold.running = answered.body?.busy == true
     handoff.value = answered.body?.browserHandoff
     row?.let { it.value = answered.body }
     listed.body?.let { fold.snapshot(it.messages) }
     // No snapshot: no body, so the refusal shows instead of an empty session.
     send(Poll(if (listed.body == null) null else fold.transcript.value, listed.failure ?: answered.failure))
+    // Entry drops what the last attach left, whatever this attach goes on to do.
+    browser.clear()
     // No cursor, no tail: a positionless connect replays the ring.
     cursor = listed.body?.cursor
     if (cursor == null) {
@@ -769,8 +777,18 @@ internal fun sessionDetail(
     val signals = Channel<Tail>(Channel.UNLIMITED)
     var tailGen = 0
     var reading: Job? = null
+    // The server's memory of the ask is volatile; re-tell unless this attach already told.
+    fun retellBrowser() {
+        if (browserCapable && framesOn.value && !browser.told) {
+            launch {
+                if (api.browserWatch(sid, true).body != null) browser.markTold()
+            }
+        }
+    }
     fun startTail() {
         val gen = ++tailGen
+        browser.reset()
+        retellBrowser()
         reading?.cancel()
         reading = launch(start = CoroutineStart.UNDISPATCHED) {
             // Frames name no message, so snapshot-only `think:` entries stay off the tail.
@@ -781,6 +799,12 @@ internal fun sessionDetail(
                         signals.trySend(Tail(update.frame.event.orEmpty(), update.frame.data))
                     }
                     is StreamUpdate.Failed -> send(Poll(fold.transcript.value, update.failure))
+                    is StreamUpdate.Reconnected -> if (browserCapable) {
+                        // A resume may hide a restart: the ask and the cast's gen may both be gone.
+                        browser.reset()
+                        browser.told = false
+                        retellBrowser()
+                    }
                 }
             }
             if (gen == tailGen) signals.close()
@@ -789,7 +813,36 @@ internal fun sessionDetail(
     startTail()
     // The pending set and the file listing seed after the tail opens, so a slow read does not hold live frames; they queue.
     files.refresh(api.files(sid))
+    if (browserCapable) browser.refreshStatus(api.browserStatus(sid))
     refreshDialogs()
+
+    // Pointers fetch off the signals loop, one fetch at a time: a new accepted pointer cancels the last.
+    // `browser_frame_off` rides the same channel so it clears in pointer order, not ahead of a queued one.
+    val browserSignals = Channel<BrowserSignal>(Channel.UNLIMITED)
+    val browserJob = launch {
+        for (signal in browserSignals) {
+            if (signal is BrowserSignal.Off) {
+                browser.clear()
+                continue
+            }
+            if (signal !is BrowserSignal.Pointer) continue
+            if (!browserCapable || !framesOn.value) continue
+            val pointer = parseBrowserPointer(signal.data) ?: continue
+            if (!browser.accept(pointer)) continue
+            browser.fetchJob?.cancel()
+            val epoch = browser.beginFetch()
+            browser.fetchJob = launch {
+                try {
+                    val bytes = api.browserFrame(sid, pointer.seq).body ?: return@launch
+                    if (epoch != browser.fetchEpoch) return@launch
+                    val bitmap = withContext(Dispatchers.IO) { decodeFrame(bytes) } ?: return@launch
+                    if (epoch == browser.fetchEpoch) browser.show(pointer, bitmap)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                }
+            }
+        }
+    }
 
     val watching = launch {
         ask.collect { newAsk ->
@@ -841,7 +894,14 @@ internal fun sessionDetail(
                         row?.value = it
                     }
                     if (read.body == null) refusal = read.failure
+                    if (signal.event == BrowserHandoff && browserCapable) browser.refreshStatus(api.browserStatus(sid))
                 }
+                BrowserUp, BrowserDown -> if (browserCapable) browser.refreshStatus(api.browserStatus(sid))
+                BrowserFrameOff -> if (browserCapable) {
+                    browserSignals.trySend(BrowserSignal.Off)
+                    browser.refreshStatus(api.browserStatus(sid))
+                }
+                BrowserFrame -> if (browserCapable) browserSignals.trySend(BrowserSignal.Pointer(signal.data))
             }
             // Settled: re-read puts delta-built rows right.
             if (signal.event == Settled) {
@@ -856,12 +916,20 @@ internal fun sessionDetail(
     } finally {
         watching.cancel()
         reading?.cancel()
+        browserJob.cancel()
+        browserSignals.close()
         signals.close()
     }
 }
 
 /** A frame the fold reads, unpacked so the collector decides without holding a body. */
 private data class Tail(val event: String, val data: String)
+
+/** What the browser lane reads, in tail order. */
+private sealed interface BrowserSignal {
+    data class Pointer(val data: String) : BrowserSignal
+    data object Off : BrowserSignal
+}
 
 private const val MessageStart = "message_start"
 private const val MessageUpdate = "message_update"
@@ -875,6 +943,10 @@ private const val Settled = "agent_settled"
 private const val DialogPending = "extension_dialog"
 private const val DialogAnswered = "extension_dialog_answered"
 private const val DialogResolved = "extension_dialog_resolved"
+private const val BrowserUp = "browser_up"
+private const val BrowserDown = "browser_down"
+private const val BrowserFrame = "browser_frame"
+private const val BrowserFrameOff = "browser_frame_off"
 private const val BrowserHandoff = "browser_handoff"
 private const val SessionRenamed = "session_renamed"
 private const val FilesChanged = "files_changed"

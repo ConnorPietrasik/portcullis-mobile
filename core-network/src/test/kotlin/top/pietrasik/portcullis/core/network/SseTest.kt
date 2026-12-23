@@ -93,9 +93,10 @@ data: two
         server.enqueue(stream("id: 41\nevent: agent_end\ndata: {}\n\n"))
         server.enqueue(stream("id: 42\nevent: agent_end\ndata: {}\n\n"))
 
-        val updates = api.sse(get(), SILENT_MILLIS).take(2).toList()
+        val updates = api.sse(get(), SILENT_MILLIS).take(3).toList()
 
-        assertEquals(2, updates.size)
+        assertEquals(3, updates.size)
+        assertEquals(StreamUpdate.Reconnected, updates[1])
         assertNull(server.takeRequest().headers[LAST_EVENT_ID])
         assertEquals("41", server.takeRequest().headers[LAST_EVENT_ID])
     }
@@ -105,7 +106,7 @@ data: two
         server.enqueue(refuse(503, "shutting down"))
         server.enqueue(stream("id: 42\nevent: agent_end\ndata: {}\n\n"))
 
-        api.sse(atHead(), SILENT_MILLIS, reattach = get()).take(2).toList()
+        api.sse(atHead(), SILENT_MILLIS, reattach = get()).take(3).toList()
 
         assertEquals("/api/v1/events?head=1", server.takeRequest().target)
         assertEquals("/api/v1/events", server.takeRequest().target)
@@ -116,13 +117,14 @@ data: two
         server.enqueue(stream("id: 41\nevent: agent_end\ndata: {}\n\nevent: gap\ndata: {\"after\":41}\n\n"))
         server.enqueue(stream("id: 42\nevent: agent_end\ndata: {}\n\n"))
 
-        val updates = api.sse(get(), SILENT_MILLIS).take(3).toList()
+        val updates = api.sse(get(), SILENT_MILLIS).take(4).toList()
 
         // The gap frame carries no id of its own, and the resume still names 41.
         assertEquals(
             listOf(
                 StreamUpdate.Frame(SseFrame("41", "agent_end", "{}")),
                 StreamUpdate.Frame(SseFrame(null, "gap", """{"after":41}""")),
+                StreamUpdate.Reconnected,
                 StreamUpdate.Frame(SseFrame("42", "agent_end", "{}")),
             ),
             updates,
@@ -167,10 +169,11 @@ data: two
         server.enqueue(refuse(503, "shutting down"))
         server.enqueue(stream("id: 1\nevent: started\ndata: {}\n\n"))
 
-        val updates = api.sse(get(), SILENT_MILLIS).take(2).toList()
+        val updates = api.sse(get(), SILENT_MILLIS).take(3).toList()
 
         assertEquals(StreamUpdate.Failed(PollFailure.Refused(503, "shutting down")), updates[0])
-        assertEquals("1", (updates[1] as StreamUpdate.Frame).frame.id)
+        assertEquals(StreamUpdate.Reconnected, updates[1])
+        assertEquals("1", (updates[2] as StreamUpdate.Frame).frame.id)
     }
 
     @Test

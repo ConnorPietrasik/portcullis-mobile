@@ -111,6 +111,10 @@
     <string name="servitor_unkeep_failed">The file was not un-kept.</string>
     <string name="servitor_lib_delete_failed">The file was not deleted from the library.</string>
     <string name="servitor_handoff">Browser needs a human: %1$s</string>
+    <string name="servitor_view_browser">View browser</string>
+    <string name="servitor_close">Close</string>
+    <string name="servitor_browser_down">Browser down</string>
+    <string name="servitor_browser_waiting">Waiting for the first frame…</string>
     <string name="servitor_dialogs">Waiting on you</string>
     <string name="servitor_yes">Yes</string>
     <string name="servitor_no">No</string>

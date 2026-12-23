@@ -32,6 +32,7 @@ import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.servitor.Bodies
+import top.pietrasik.portcullis.feature.servitor.FramesPref
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
@@ -94,6 +95,10 @@ object AppModule {
     @Provides
     @Singleton
     fun bodies(@ApplicationContext context: Context): Bodies = Bodies(context)
+
+    @Provides
+    @Singleton
+    fun frames(@ApplicationContext context: Context): FramesPref = FramesPref(context)
 
     @Provides
     @Singleton

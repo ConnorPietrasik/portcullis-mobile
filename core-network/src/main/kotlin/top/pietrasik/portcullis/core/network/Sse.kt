@@ -29,6 +29,10 @@ sealed interface StreamUpdate {
      * is worth showing, and one that gave up is worth knowing. A stream the server closed on its own
      * is not a failure, so it reconnects without one. */
     data class Failed(val failure: PollFailure) : StreamUpdate
+
+    /** A later connection than the first: the previous one ended, so anything the server held only
+     * while a connection lived may be gone with it. Sent before the new connection opens. */
+    data object Reconnected : StreamUpdate
 }
 
 /**
@@ -57,7 +61,10 @@ fun ApiClient.sse(
     var cursor: String? = null
     var wait = BackoffMillis
     var ask = request
+    var first = true
     while (true) {
+        if (!first) send(StreamUpdate.Reconnected)
+        first = false
         var alive = false
         val failure = reader.attempt(ask, cursor, onLine = { alive = true }) { frame ->
             // Only a frame that names a position moves the cursor.

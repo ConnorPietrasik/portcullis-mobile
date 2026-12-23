@@ -49,6 +49,7 @@ import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
 import top.pietrasik.portcullis.feature.servitor.Bodies
+import top.pietrasik.portcullis.feature.servitor.FramesPref
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
@@ -100,6 +101,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var bodies: Bodies
+
+    @Inject
+    lateinit var framePref: FramesPref
 
     @Inject
     lateinit var seenOutbox: SeenOutbox
@@ -157,7 +161,7 @@ class MainActivity : ComponentActivity() {
                 when (session) {
                     is StoredSession.Ready ->
                         SignedIn(
-                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, seenOutbox, downloads, uploads, signOut, onSessionRead,
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, framePref, seenOutbox, downloads, uploads, signOut, onSessionRead,
                         )
 
                     StoredSession.Locked -> LockedScreen(onUnlock)
@@ -213,6 +217,7 @@ private fun SignedIn(
     folds: Folds,
     pageLimit: PageLimit,
     bodies: Bodies,
+    framePref: FramesPref,
     seenOutbox: SeenOutbox,
     downloads: Downloads,
     uploads: Uploads,
@@ -319,12 +324,13 @@ private fun SignedIn(
                         backStack.removeAt(backStack.lastIndex)
                     }
                 }
-                if (bodies.ready.value) {
+                if (bodies.ready.value && framePref.ready.value) {
                     SessionScreen(
                         api = servitor,
                         sid = it.sid,
                         name = it.name,
                         bodies = bodies,
+                        frames = framePref,
                         metering = metering,
                         seen = seenOutbox,
                         uploads = uploads,

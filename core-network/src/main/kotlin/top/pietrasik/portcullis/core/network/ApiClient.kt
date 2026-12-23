@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.core.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -123,14 +124,23 @@ class ApiClient(private val client: OkHttpClient) {
     suspend fun copyTo(request: Request, to: OutputStream): ApiResponse<Unit> = withContext(Dispatchers.IO) {
         val call = client.newCall(request)
         coroutineContext.job.invokeOnCompletion(onCancelling = true) { if (it != null) call.cancel() }
-        call.execute().use { raw ->
-            when {
-                !raw.isSuccessful -> ApiResponse.Refused(raw.code, refusalBody(raw.body.string()))
-                else -> {
-                    raw.body.copyTo(coroutineContext.job, to)
-                    ApiResponse.Success(Unit, raw.header("ETag"))
+        try {
+            call.execute().use { raw ->
+                when {
+                    !raw.isSuccessful -> ApiResponse.Refused(raw.code, refusalBody(raw.body.string()))
+                    else -> {
+                        raw.body.copyTo(coroutineContext.job, to)
+                        ApiResponse.Success(Unit, raw.header("ETag"))
+                    }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: IOException) {
+            // Cancelling the call dies as a SocketException, not a CancellationException:
+            // a cancelled job must not read as a failed read.
+            ensureActive()
+            throw cause
         }
     }
 

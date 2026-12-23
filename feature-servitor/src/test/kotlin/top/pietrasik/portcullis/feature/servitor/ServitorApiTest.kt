@@ -432,7 +432,7 @@ class ServitorApiTest {
             MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 41\nevent: started\ndata: {}\n\n").build(),
         )
 
-        api.events(NEVER_SILENT_MILLIS).take(2).toList()
+        api.events(NEVER_SILENT_MILLIS).take(3).toList()
 
         assertEquals("/api/v1/events?head=1", server.takeRequest().target)
         assertEquals("/api/v1/events", server.takeRequest().target)
@@ -449,7 +449,7 @@ class ServitorApiTest {
             MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("id: 78\nevent: agent_settled\ndata: {}\n\n").build(),
         )
 
-        api.tail("s1", 41, emptyList()).take(3).toList()
+        api.tail("s1", 41, emptyList()).take(5).toList()
 
         val first = server.takeRequest()
         assertEquals("/api/v1/sessions/s1/events?after=41", first.target)
@@ -1171,7 +1171,60 @@ class ServitorApiTest {
         assertEquals("/api/v1/learnings/installed/jobs.example.com/a1b2c3d4e5f6", request.target)
     }
 
+    @Test
+    fun `browser status decodes, fresh every time`() = runTest {
+        server.enqueue(MockResponse.Builder().body(browserStatus).build())
+        server.enqueue(MockResponse.Builder().body(browserStatus).build())
+
+        val status = requireNotNull(api.browserStatus("s1").body)
+        requireNotNull(api.browserStatus("s1").body)
+        assertTrue(status.up)
+        assertTrue(status.cdp.answering)
+        assertFalse(status.watching)
+        assertNull(status.subject)
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertEquals("/api/v1/sessions/s1/browser", server.takeRequest().target)
+    }
+
+    @Test
+    fun `browser watch sends the ask and reads the answer back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"watching":true,"subject":{"targetId":"t1","url":"https://example.test","title":"Example"}} """).build())
+        server.enqueue(MockResponse.Builder().body("""{"watching":false,"subject":null} """).build())
+
+        val answer = requireNotNull(api.browserWatch("s1", true).body)
+        assertTrue(answer.watching)
+        assertEquals("t1", answer.subject?.targetId)
+        assertFalse(requireNotNull(api.browserWatch("s1", false).body).watching)
+
+        val onRequest = server.takeRequest()
+        assertEquals("POST", onRequest.method)
+        assertEquals("/api/v1/sessions/s1/browser/watch", onRequest.target)
+        // `on` defaults to true server-side, so an on ask omits it; an off ask must say so.
+        assertEquals("{}", requireNotNull(onRequest.body).utf8())
+        assertEquals("""{"on":false}""", requireNotNull(server.takeRequest().body).utf8())
+    }
+
+    @Test
+    fun `a browser frame returns its bytes by seq`() = runTest {
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        server.enqueue(MockResponse.Builder().body(okio.Buffer().write(bytes)).build())
+
+        assertArrayEquals(bytes, requireNotNull(api.browserFrame("s1", 7).body))
+        assertEquals("/api/v1/sessions/s1/browser/frame/7", server.takeRequest().target)
+    }
+
+    @Test
+    fun `a rolled-over frame is a 404, not a crash`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).body("""{"detail":"frame gone"}""").build())
+
+        val answer = api.browserFrame("s1", 3)
+        assertNull(answer.body)
+        assertEquals(PollFailure.Refused(404, "frame gone"), answer.failure)
+    }
+
     private companion object {
+        val browserStatus = """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
+
         /** Not the feed's silence budget: nothing here waits on one, so the read timeout never fires. */
         const val NEVER_SILENT_MILLIS = 3_600_000L
     }

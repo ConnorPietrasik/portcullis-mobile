@@ -1,5 +1,6 @@
 package top.pietrasik.portcullis.core.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -24,11 +25,13 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @Serializable
 private data class GenCard(val id: String, val title: String)
@@ -207,5 +210,38 @@ class ApiClientTest {
         } finally {
             release.countDown()
         }
+    }
+
+    // Cancelling the call kills the socket, which dies as a SocketException rather than a
+    // CancellationException: the caller must still see a cancellation, not a failed read.
+    @Test
+    fun `cancelling a copyTo throws a CancellationException`() = runTest {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                release.await()
+                return MockResponse()
+            }
+        }
+        val thrown = AtomicReference<Throwable?>(null)
+        val job = launch(Dispatchers.Default) {
+            try {
+                api.copyTo(get(), ByteArrayOutputStream())
+            } catch (cause: Throwable) {
+                thrown.set(cause)
+            }
+        }
+        try {
+            assertTrue(
+                withContext(Dispatchers.IO) { arrived.await(5, TimeUnit.SECONDS) },
+                "the request never reached the server",
+            )
+            job.cancelAndJoin()
+        } finally {
+            release.countDown()
+        }
+        assertInstanceOf(CancellationException::class.java, thrown.get())
     }
 }
