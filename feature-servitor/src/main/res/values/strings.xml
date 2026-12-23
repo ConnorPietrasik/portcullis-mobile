@@ -18,6 +18,16 @@
     <string name="servitor_composer_running">Steer the run…</string>
     <string name="servitor_nothing_started">Nothing started: this session has no transcript to resume.</string>
 
+    <string name="servitor_no_model">No model</string>
+    <string name="servitor_pinned">Pinned</string>
+    <string name="servitor_model">Model</string>
+    <string name="servitor_session_settings">Session settings</string>
+    <string name="servitor_settings_reading">Reading the session…</string>
+    <string name="servitor_settings_unreadable">Could not read the session.</string>
+    <string name="servitor_settings_unwritable">Could not change the session.</string>
+    <string name="servitor_rename">Rename</string>
+    <string name="servitor_rename_save">Save</string>
+    <string name="servitor_rename_cancel">Cancel</string>
     <string name="servitor_abort">Abort</string>
     <string name="servitor_release">Release</string>
     <string name="servitor_release_ask">Release this session? Its slot goes back to the pool and its files and transcript are deleted.</string>

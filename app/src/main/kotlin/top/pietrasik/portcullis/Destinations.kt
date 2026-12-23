@@ -34,6 +34,9 @@ import kotlinx.serialization.Serializable
 /** One session's files; [name] as of the tap, for the title before the listing lands. */
 @Serializable data class ServitorFiles(val sid: String, val name: String) : NavKey
 
+/** One session's settings, reached by tapping its title. */
+@Serializable data class ServitorSessionSettings(val sid: String) : NavKey
+
 /** The keep and library shelves, across sessions. */
 @Serializable data object ServitorShelves : NavKey
 

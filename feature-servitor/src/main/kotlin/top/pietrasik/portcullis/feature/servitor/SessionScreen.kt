@@ -88,6 +88,7 @@ import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.ExtensionDialog
 import top.pietrasik.portcullis.feature.servitor.models.Msg
+import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.ToolImage
 
 /** One session: transcript, live tail, controls. No polling; reads follow ask changes and settles. */
@@ -101,6 +102,7 @@ fun SessionScreen(
     seen: SeenOutbox,
     uploads: Uploads,
     onOpenFiles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -112,6 +114,7 @@ fun SessionScreen(
     val files = remember(sid) { SessionFiles() }
     val attachments = uploads.attachments(sid)
     val handoff = remember(sid) { mutableStateOf<String?>(null) }
+    val row = remember(sid) { mutableStateOf<SessionRow?>(null) }
     // Settings half of the ask; a metered link stops asking for bodies it was asking for.
     val categories = openingAsk(bodies.policy(BodyKind.Tools), bodies.policy(BodyKind.Reasoning), link)
     // Live ask: sessionDetail compares each change entry by entry, so a `think:` buy
@@ -123,7 +126,7 @@ fun SessionScreen(
     var attempt by remember(sid) { mutableIntStateOf(0) }
     var poll by remember(sid) { mutableStateOf(Poll<Transcript>()) }
     OnScreenEffect(api, sid, attempt, reopened) {
-        sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files) { reopened++ }.collect { poll = it }
+        sessionDetail(api, sid, askFlow, fold, dialogs, handoff, files, row) { reopened++ }.collect { poll = it }
     }
     LaunchedEffect(files.state.value.body, files.delta) {
         files.state.value.body?.let { listed ->
@@ -277,7 +280,8 @@ fun SessionScreen(
     }
 
     ScaffoldScreen(
-        title = name,
+        title = row.value?.displayName ?: name,
+        onTitleClick = onOpenSettings,
         titleStyle = MaterialTheme.typography.titleMedium,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
         actions = {

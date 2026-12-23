@@ -481,6 +481,32 @@ class SessionDetailTest {
         assertEquals("captcha at the login", badge.value)
     }
 
+    // A rename re-reads the row, so the title follows the server's settled name.
+    @Test
+    fun `a session_renamed frame re-reads the row`() = runBlocking {
+        snapshots.add(snapshot(message("e1", "user", "hello")))
+        streams.add("id: 42\nevent: session_renamed\ndata: {}\n\n")
+        rowAnswers.add(answer(apiJson.encodeToString(SessionRow.serializer(), row)))
+        rowAnswers.add(
+            answer(
+                apiJson.encodeToString(
+                    SessionRow.serializer(),
+                    row.copy(displayName = "the new name", named = true),
+                ),
+            ),
+        )
+
+        val rowState = mutableStateOf<SessionRow?>(null)
+        val updates = ConcurrentLinkedQueue<Poll<Transcript>>()
+        val attach = launch {
+            sessionDetail(api, sid, MutableStateFlow(emptyList()), Fold(), PendingDialogs(), mutableStateOf<String?>(null), row = rowState) {}.collect { updates.add(it) }
+        }
+        withTimeout(AwaitMillis) { while (rowState.value?.displayName != "the new name") delay(AwaitStepMillis) }
+        attach.cancel()
+
+        assertEquals("the new name", rowState.value?.displayName)
+    }
+
     // A failed re-read on browser_handoff keeps the last badge, like a failed dialogs read.
     @Test
     fun `a failed browser_handoff re-read keeps the badge`() = runBlocking {

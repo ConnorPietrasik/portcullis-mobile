@@ -1,6 +1,7 @@
 package top.pietrasik.portcullis.core.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -46,6 +47,7 @@ fun ScaffoldScreen(
     scrollable: Boolean = false,
     scrollState: ScrollState? = null,
     backdrop: @Composable BoxScope.() -> Unit = {},
+    onTitleClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
@@ -69,7 +71,12 @@ fun ScaffoldScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = title, style = titleStyle, modifier = Modifier.weight(1f))
+                            Text(
+                                text = title,
+                                style = titleStyle,
+                                modifier = Modifier.weight(1f)
+                                    .then(if (onTitleClick == null) Modifier else Modifier.clickable { onTitleClick() }),
+                            )
                             actions()
                         }
                         body()

@@ -927,6 +927,71 @@ class ServitorApiTest {
         assertTrue(runCatching { BytesUploadSource(byteArrayOf(1, 2)).openAt(3) }.exceptionOrNull() is IllegalArgumentException)
     }
 
+    // The catalog is the session's own config version's, held per session: a 304 leaves it standing.
+    @Test
+    fun `the session's model catalog revalidates, and a 304 leaves it standing`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().addHeader("ETag", "\"models-7\"").body(
+                """{"version":"v7","default":{"provider":"anthropic","id":"claude-sonnet-4-6","name":"Sonnet","input":["text"],"contextWindow":200000,"maxTokens":32000},"models":[{"provider":"anthropic","id":"claude-sonnet-4-6","name":"Sonnet","input":["text"],"contextWindow":200000,"maxTokens":32000},{"provider":"openai","id":"gpt-5","name":"GPT-5","input":["text","image"],"contextWindow":400000,"maxTokens":128000}]} """.trim(),
+            ).build(),
+        )
+        server.enqueue(MockResponse.Builder().code(304).build())
+
+        val first = api.models("s1")
+        val second = api.models("s1")
+
+        assertEquals("/api/v1/sessions/s1/models", server.takeRequest().target)
+        assertEquals("\"models-7\"", server.takeRequest().headers["If-None-Match"])
+        assertNull(second.failure)
+        assertEquals(first.body, second.body)
+        assertEquals("v7", requireNotNull(first.body).version)
+        assertEquals(listOf("claude-sonnet-4-6", "gpt-5"), requireNotNull(first.body).models.map { it.id })
+    }
+
+    @Test
+    fun `switching posts provider and modelId and the answer carries the new model`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().body("""{"model":{"provider":"openai","modelId":"gpt-5","name":"GPT-5"}} """).build(),
+        )
+
+        val switched = api.switchModel("s1", "openai", "gpt-5")
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/model", request.target)
+        assertEquals("""{"provider":"openai","modelId":"gpt-5"}""", requireNotNull(request.body).utf8())
+        val model = requireNotNull(switched.body).model
+        assertEquals("openai", model.provider)
+        assertEquals("gpt-5", model.modelId)
+        assertEquals("GPT-5", model.name)
+    }
+
+    @Test
+    fun `renaming posts the name and the answer carries the settled display name`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"display_name":"tidy the migrate script","named":true}""").build())
+
+        val renamed = api.rename("s1", "tidy the migrate script")
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/name", request.target)
+        assertEquals("""{"name":"tidy the migrate script"}""", requireNotNull(request.body).utf8())
+        assertEquals("tidy the migrate script", requireNotNull(renamed.body).displayName)
+        assertTrue(requireNotNull(renamed.body).named)
+    }
+
+    @Test
+    fun `pinning posts the stable flag and answers only Ok`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"ok":true}""").build())
+
+        assertTrue(requireNotNull(api.setStable("s1", false).body).ok)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/sessions/s1/stable", request.target)
+        assertEquals("""{"stable":false}""", requireNotNull(request.body).utf8())
+    }
+
     private companion object {
         /** Not the feed's silence budget: nothing here waits on one, so the read timeout never fires. */
         const val NEVER_SILENT_MILLIS = 3_600_000L

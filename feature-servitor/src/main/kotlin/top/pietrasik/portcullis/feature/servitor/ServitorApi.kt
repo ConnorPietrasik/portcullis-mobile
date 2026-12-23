@@ -37,6 +37,11 @@ import top.pietrasik.portcullis.feature.servitor.models.KeepBody
 import top.pietrasik.portcullis.feature.servitor.models.Kept
 import top.pietrasik.portcullis.feature.servitor.models.Lib
 import top.pietrasik.portcullis.feature.servitor.models.Messages
+import top.pietrasik.portcullis.feature.servitor.models.ModelBody
+import top.pietrasik.portcullis.feature.servitor.models.ModelCatalog
+import top.pietrasik.portcullis.feature.servitor.models.ModelSwitch
+import top.pietrasik.portcullis.feature.servitor.models.NameBody
+import top.pietrasik.portcullis.feature.servitor.models.Named
 import top.pietrasik.portcullis.feature.servitor.models.Ok
 import top.pietrasik.portcullis.feature.servitor.models.PromptBody
 import top.pietrasik.portcullis.feature.servitor.models.ReleaseBody
@@ -52,6 +57,7 @@ import top.pietrasik.portcullis.feature.servitor.models.Renamed
 import top.pietrasik.portcullis.feature.servitor.models.SessionFileList
 import top.pietrasik.portcullis.feature.servitor.models.SessionList
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
+import top.pietrasik.portcullis.feature.servitor.models.StableBody
 import top.pietrasik.portcullis.feature.servitor.models.SteerBody
 import top.pietrasik.portcullis.feature.servitor.models.StoredRow
 import java.io.IOException
@@ -78,6 +84,9 @@ class ServitorApi(
     /** One Held each for the two shelves: `GET /files` and `GET /files/lib`. */
     private val keepHeld = Held<Kept>()
     private val libHeld = Held<Lib>()
+
+    /** One Held per session's model catalog. */
+    private val modelHeld = ConcurrentHashMap<String, Held<ModelCatalog>>()
 
     /** A stored file's bytes outlast a poll's; the download client waits for them. */
     private val downloading = api.withReadTimeout(Duration.ofSeconds(DOWNLOADING_SEC))
@@ -125,6 +134,34 @@ class ServitorApi(
     /** The session's own row: the title, and the `busy` a run already in flight is read from. */
     suspend fun session(sid: String): Poll<SessionRow> =
         once { api.send(get(route(sid)).build(), SessionRow.serializer()) }
+
+    /** The models this session may switch to: its own config version's catalog, revalidating. */
+    suspend fun models(sid: String): Poll<ModelCatalog> {
+        val held = modelHeld.computeIfAbsent(sid) { Held() }
+        val poll = once(held.body) {
+            api.send(held.revalidating(Request.Builder().url(route(sid, ModelsRoute))).build(), ModelCatalog.serializer())
+                .also { held.remember(it) }
+        }
+        if (poll.failure.isNoSuchSession) modelHeld.remove(sid, held)
+        return poll
+    }
+
+    /** Switches the session's model; the answer carries the new model. Mid-run switches are allowed. */
+    suspend fun switchModel(sid: String, provider: String, modelId: String): Poll<ModelSwitch> =
+        write(
+            route(sid, ModelRoute),
+            apiJson.encodeToString(ModelBody.serializer(), ModelBody(provider, modelId)),
+            ModelSwitch.serializer(),
+            writing,
+        )
+
+    /** Pins or unpins the session; the answer is only `Ok`, so the flag is read back from the row. */
+    suspend fun setStable(sid: String, stable: Boolean): Poll<Ok> =
+        write(route(sid, StableRoute), apiJson.encodeToString(StableBody.serializer(), StableBody(stable)), Ok.serializer())
+
+    /** Renames the session; the answer carries the settled display name. */
+    suspend fun rename(sid: String, name: String): Poll<Named> =
+        write(route(sid, NameRoute), apiJson.encodeToString(NameBody.serializer(), NameBody(name)), Named.serializer())
 
     /** Authoritative rows and the cursor the tail resumes from. [ask] is one parameter per entry. */
     suspend fun messages(sid: String, ask: List<String>): Poll<Messages> = once {
@@ -507,6 +544,7 @@ class ServitorApi(
         // Done, or already gone: the held listing and the session's thumbs answer nothing ever again.
         if (answer.body?.done == true || answer.failure.isNoSuchSession) {
             fileHeld.remove(sid)
+            modelHeld.remove(sid)
             thumbs.evict(sid)
         }
         return answer
@@ -654,6 +692,10 @@ private const val Keep = "keep"
 private const val LibRoute = "lib"
 private const val Archive = "archive"
 private const val Path = "path"
+private const val NameRoute = "name"
+private const val ModelsRoute = "models"
+private const val ModelRoute = "model"
+private const val StableRoute = "stable"
 private const val DialogsRoute = "dialogs"
 private const val Answer = "answer"
 private const val Staged = "staged"

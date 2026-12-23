@@ -21,6 +21,7 @@ import top.pietrasik.portcullis.core.network.StreamUpdate
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.feature.servitor.models.Msg
 import top.pietrasik.portcullis.feature.servitor.models.MsgBlock
+import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import top.pietrasik.portcullis.feature.servitor.models.ToolCall
 
 /** What a row draws, in the order its parts arrived: prose, reasoning, or a call and its output. */
@@ -720,6 +721,7 @@ internal fun sessionDetail(
     dialogs: PendingDialogs,
     handoff: MutableState<String?>,
     files: SessionFiles = SessionFiles(),
+    row: MutableState<SessionRow?>? = null,
     onGap: () -> Unit,
 ): Flow<Poll<Transcript>> = channelFlow {
     var snapshotAsk = ask.value
@@ -751,6 +753,7 @@ internal fun sessionDetail(
     val answered = api.session(sid)
     fold.running = answered.body?.busy == true
     handoff.value = answered.body?.browserHandoff
+    row?.let { it.value = answered.body }
     listed.body?.let { fold.snapshot(it.messages) }
     // No snapshot: no body, so the refusal shows instead of an empty session.
     send(Poll(if (listed.body == null) null else fold.transcript.value, listed.failure ?: answered.failure))
@@ -831,9 +834,12 @@ internal fun sessionDetail(
                 DialogPending, DialogAnswered, DialogResolved -> refusal = refreshDialogs()
                 FilesChanged -> api.applyFilesDelta(sid, signal.data)?.let(files::delta)
                 FileUploaded, FileDeleted, FileRenamed -> files.refresh(api.files(sid))
-                BrowserHandoff -> {
+                BrowserHandoff, SessionRenamed -> {
                     val read = api.session(sid)
-                    read.body?.let { handoff.value = it.browserHandoff }
+                    read.body?.let {
+                        handoff.value = it.browserHandoff
+                        row?.value = it
+                    }
                     if (read.body == null) refusal = read.failure
                 }
             }
@@ -870,6 +876,7 @@ private const val DialogPending = "extension_dialog"
 private const val DialogAnswered = "extension_dialog_answered"
 private const val DialogResolved = "extension_dialog_resolved"
 private const val BrowserHandoff = "browser_handoff"
+private const val SessionRenamed = "session_renamed"
 private const val FilesChanged = "files_changed"
 private const val FileUploaded = "file_uploaded"
 private const val FileDeleted = "file_deleted"
