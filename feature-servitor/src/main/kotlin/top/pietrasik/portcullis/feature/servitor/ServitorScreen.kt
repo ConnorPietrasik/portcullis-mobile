@@ -1,7 +1,9 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
@@ -149,7 +152,15 @@ internal fun PollFailure?.messageRes(unreadable: Int): Int = when {
 @Composable
 private fun SessionCard(row: SessionRow, onOpen: (SessionRow) -> Unit, onLongClick: (SessionRow) -> Unit) {
     Slab(Modifier.fillMaxWidth(), onClick = { onOpen(row) }, onLongClick = { onLongClick(row) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (row.stable) {
+                Icon(
+                    painterResource(R.drawable.ic_pin),
+                    contentDescription = stringResource(R.string.servitor_pinned),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Text(row.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             row.browserHandoff?.let { HandoffBadge(it) }
         }
