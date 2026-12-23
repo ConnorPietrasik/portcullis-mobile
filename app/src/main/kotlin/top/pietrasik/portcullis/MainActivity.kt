@@ -386,12 +386,15 @@ private fun SignedIn(
                         }
                     }
                 }
-                SessionSettingsScreen(
-                    api = servitor,
-                    sid = it.sid,
-                    onReleased = onReleased,
-                    onSessionGone = onSessionGone,
-                )
+                if (bodies.ready.value) {
+                    SessionSettingsScreen(
+                        api = servitor,
+                        sid = it.sid,
+                        bodies = bodies,
+                        onReleased = onReleased,
+                        onSessionGone = onSessionGone,
+                    )
+                }
             }
             entry<ServitorShelves> {
                 ShelvesScreen(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -45,11 +46,12 @@ import top.pietrasik.portcullis.feature.servitor.models.SessionCapabilities
 import top.pietrasik.portcullis.feature.servitor.models.SessionRow
 import java.io.IOException
 
-/** One session's settings: its model, its pin, and its name. */
+/** One session's settings: its model, its pin, its name, and what bodies the phone asks for. */
 @Composable
 fun SessionSettingsScreen(
     api: ServitorApi,
     sid: String,
+    bodies: Bodies,
     onReleased: () -> Unit,
     onSessionGone: () -> Unit,
 ) {
@@ -251,6 +253,7 @@ fun SessionSettingsScreen(
                 }
             }
         }
+        BodyPolicies(bodies)
         launched.body?.let { LaunchedWith(it) }
         launched.failure?.let {
             Text(
@@ -276,6 +279,55 @@ fun SessionSettingsScreen(
             )
         }
     }
+}
+
+/** The two body settings, this phone's own rather than the session's. */
+@Composable
+private fun BodyPolicies(bodies: Bodies) {
+    Slab(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.servitor_bodies), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PolicyRow(bodies, BodyKind.Tools, stringResource(R.string.servitor_tool_bodies))
+            Spacer(Modifier.weight(1f))
+            PolicyRow(bodies, BodyKind.Reasoning, stringResource(R.string.servitor_reasoning_bodies))
+        }
+    }
+}
+
+@Composable
+private fun PolicyRow(bodies: Bodies, kind: BodyKind, label: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label)
+        PolicyPicker(bodies, kind)
+    }
+}
+
+@Composable
+private fun PolicyPicker(bodies: Bodies, kind: BodyKind) {
+    val current = bodies.policy(kind)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) { Text(stringResource(policyLabel(current))) }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            BodyPolicy.entries.forEach { policy ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(policyLabel(policy))) },
+                    leadingIcon = if (policy == current) { { Text(CHECK_MARK) } } else null,
+                    onClick = { menu = false; bodies.choose(kind, policy) },
+                )
+            }
+        }
+    }
+}
+
+private fun policyLabel(policy: BodyPolicy): Int = when (policy) {
+    BodyPolicy.Auto -> R.string.servitor_policy_auto
+    BodyPolicy.Always -> R.string.servitor_policy_always
+    BodyPolicy.Never -> R.string.servitor_policy_never
 }
 
 /** What the session launched with, read-only. */

@@ -22,6 +22,12 @@
     <string name="servitor_pinned">Pinned</string>
     <string name="servitor_model">Model</string>
     <string name="servitor_session_settings">Session settings</string>
+    <string name="servitor_bodies">Bodies</string>
+    <string name="servitor_tool_bodies">Tool bodies</string>
+    <string name="servitor_reasoning_bodies">Reasoning</string>
+    <string name="servitor_policy_auto">Auto</string>
+    <string name="servitor_policy_always">Always</string>
+    <string name="servitor_policy_never">Never</string>
     <string name="servitor_settings_reading">Reading the session…</string>
     <string name="servitor_settings_unreadable">Could not read the session.</string>
     <string name="servitor_settings_unwritable">Could not change the session.</string>
