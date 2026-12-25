@@ -39,6 +39,8 @@ import kotlinx.serialization.SerialName
  * @param vncPort
  * @param cdpUrl
  * @param cdp
+ * @param window
+ * @param screen
  * @param vncPortOpen
  * @param xvfbSocket
  * @param processes
@@ -80,6 +82,12 @@ data class BrowserStatus (
 
     @SerialName(value = "cdp")
     val cdp: BrowserCdp,
+
+    @SerialName(value = "window")
+    val window: BrowserWindow?,
+
+    @SerialName(value = "screen")
+    val screen: BrowserScreen?,
 
     @SerialName(value = "vnc_port_open")
     val vncPortOpen: kotlin.Boolean,

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.PollFailure
+import top.pietrasik.portcullis.feature.servitor.models.BrowserResizeBody
 import top.pietrasik.portcullis.feature.servitor.models.DialogAnswerBody
 import top.pietrasik.portcullis.feature.servitor.models.Learning
 import top.pietrasik.portcullis.feature.servitor.models.Disposition
@@ -1180,10 +1181,30 @@ class ServitorApiTest {
         requireNotNull(api.browserStatus("s1").body)
         assertTrue(status.up)
         assertTrue(status.cdp.answering)
+        assertEquals(1440, status.window?.width)
+        assertEquals(900, status.screen?.height)
         assertFalse(status.watching)
         assertNull(status.subject)
         assertNull(server.takeRequest().headers["If-None-Match"])
         assertEquals("/api/v1/sessions/s1/browser", server.takeRequest().target)
+    }
+
+    @Test
+    fun `browser resize posts a size and a fill, reading the answer back`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""{"width":800,"height":600,"windowState":"normal","screen":{"width":1440,"height":900},"restarted":false}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"width":1440,"height":900,"windowState":"maximized","screen":{"width":1440,"height":900},"restarted":false}""").build())
+
+        val resized = requireNotNull(api.browserResize("s1", BrowserResizeBody(800, 600)).body)
+        assertEquals(800, resized.width)
+        assertFalse(resized.restarted)
+        val filled = requireNotNull(api.browserResize("s1", BrowserResizeBody(maximized = true)).body)
+        assertEquals("maximized", filled.windowState)
+
+        val sizeRequest = server.takeRequest()
+        assertEquals("POST", sizeRequest.method)
+        assertEquals("/api/v1/sessions/s1/browser/resize", sizeRequest.target)
+        assertEquals("""{"width":800,"height":600}""", requireNotNull(sizeRequest.body).utf8())
+        assertEquals("""{"maximized":true}""", requireNotNull(server.takeRequest().body).utf8())
     }
 
     @Test
@@ -1211,6 +1232,11 @@ class ServitorApiTest {
 
         assertArrayEquals(bytes, requireNotNull(api.browserFrame("s1", 7).body))
         assertEquals("/api/v1/sessions/s1/browser/frame/7", server.takeRequest().target)
+    }
+
+    @Test
+    fun `the viewer socket rides the ws scheme of the base on the browser route`() {
+        assertEquals("ws://localhost:${server.port}/api/v1/sessions/s1/browser/ws", api.browserWsUrl("s1"))
     }
 
     @Test
@@ -1272,7 +1298,7 @@ class ServitorApiTest {
     }
 
     private companion object {
-        val browserStatus = """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
+        val browserStatus = """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"window":{"width":1440,"height":900,"windowState":"normal"},"screen":{"width":1440,"height":900},"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
 
         /** Not the feed's silence budget: nothing here waits on one, so the read timeout never fires. */
         const val NEVER_SILENT_MILLIS = 3_600_000L

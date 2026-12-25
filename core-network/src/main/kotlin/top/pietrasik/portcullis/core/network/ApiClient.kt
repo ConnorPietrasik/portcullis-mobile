@@ -17,6 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.BufferedSource
 import java.io.IOException
 import java.io.OutputStream
@@ -73,6 +75,13 @@ class ApiClient(private val client: OkHttpClient) {
     /** The same client with both timeouts raised, for a call that streams bytes both ways. */
     fun withTimeouts(readTimeout: Duration, writeTimeout: Duration): ApiClient =
         ApiClient(client.newBuilder().readTimeout(readTimeout).writeTimeout(writeTimeout).build())
+
+    /**
+     * Opens [request] as a WebSocket on a pinging derivation of the one client, so an idle
+     * socket stays alive without a second identity. The caller owns the socket.
+     */
+    fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket =
+        client.newBuilder().pingInterval(Duration.ofSeconds(15)).build().newWebSocket(request, listener)
 
     suspend fun <T> send(request: Request, decode: KSerializer<T>): ApiResponse<T> {
         val raw = await(client.newCall(request))

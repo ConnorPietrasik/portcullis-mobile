@@ -81,6 +81,7 @@ media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref 
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 # Native Compose, and it brings no OkHttp or okio, so the one client stays the only one.
 markdown-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown" }
+markdown-code = { module = "com.mikepenz:multiplatform-markdown-renderer-code", version.ref = "markdown" }
 # Held at the version the renderer above resolves to, so the two cannot drift apart.
 intellij-markdown = { module = "org.jetbrains:markdown", version.ref = "intellijMarkdown" }
 # The generated models are @Serializable, so :core-network exposes this rather than hiding it.

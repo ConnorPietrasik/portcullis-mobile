@@ -64,6 +64,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
+import com.mikepenz.markdown.compose.elements.highlightedCodeFence
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.model.State
 import com.mikepenz.markdown.model.StreamingMarkdownState
@@ -488,7 +490,9 @@ internal fun reasoningOrdinals(rows: List<Row>): Map<Pair<String, Int>, Int> {
 private fun PartView(row: Row, part: Part, key: String, panels: Panels, onNaming: (String) -> Unit, onFork: (String, String) -> Unit, busy: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Held, not rebuilt per delta: a new set discards the renderer's parse.
-    val components = remember { markdownComponents(table = ::WeightedTable) }
+    val components = remember {
+        markdownComponents(table = ::WeightedTable, codeBlock = highlightedCodeBlock, codeFence = highlightedCodeFence)
+    }
     when (part.kind) {
         // Only assistant prose is markdown.
         PartKind.Prose -> if (row.role == Msg.Role.assistant) {

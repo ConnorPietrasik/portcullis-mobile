@@ -1,15 +1,24 @@
 package top.pietrasik.portcullis.feature.servitor
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,7 +26,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -30,6 +42,8 @@ import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.feature.servitor.models.BrowserResizeBody
+import top.pietrasik.portcullis.feature.servitor.models.BrowserScreen as BrowserScreenSize
 import top.pietrasik.portcullis.feature.servitor.models.BrowserStatus
 
 /** One session's browser: its status, start/stop/wipe, and the handoff. */
@@ -49,6 +63,19 @@ fun BrowserScreen(
     // One browser write at a time.
     var acting by remember(sid) { mutableStateOf(false) }
     var confirmingWipe by remember(sid) { mutableStateOf(false) }
+    var pendingResize by remember(sid) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var viewerOpen by remember(sid) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val viewer = remember(sid) {
+        RfbViewer(api, sid, { text ->
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+        }, onSessionGone)
+    }
+    LaunchedEffect(viewer, viewerOpen) {
+        if (viewerOpen) viewer.start() else viewer.close()
+    }
+    DisposableEffect(viewer) { onDispose { viewer.close() } }
     // Loads and writes all write `status`, so they take turns: a load issued before a write
     // lands must not overwrite the write's answer.
     val loadMutex = remember(sid) { Mutex() }
@@ -112,6 +139,10 @@ fun BrowserScreen(
         }
     }
 
+    if (viewerOpen) {
+        BrowserViewer(viewer, onClose = { viewerOpen = false })
+        return
+    }
     ScaffoldScreen(
         title = stringResource(R.string.servitor_browser_page),
         scrollable = true,
@@ -130,7 +161,52 @@ fun BrowserScreen(
                 onStart = { act { api.browserEnsure(sid) } },
                 onStop = { act { api.browserStop(sid) } },
                 onWipe = { confirmingWipe = true },
+                onTakeControl = { viewerOpen = true },
             )
+            if (current.up) {
+                ResizeSlab(
+                    current = current,
+                    acting = acting,
+                    onResize = { width, height ->
+                        if (resizeNeedsConfirm(current.screen, width, height)) {
+                            pendingResize = width to height
+                        } else {
+                            act { api.browserResize(sid, BrowserResizeBody(width, height)) }
+                        }
+                    },
+                    onFill = { act { api.browserResize(sid, BrowserResizeBody(maximized = true)) } },
+                )
+            }
+            pendingResize?.let { (width, height) ->
+                AlertDialog(
+                    onDismissRequest = { pendingResize = null },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingResize = null
+                            act { api.browserResize(sid, BrowserResizeBody(width, height)) }
+                        }) { Text(stringResource(R.string.servitor_browser_resize)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingResize = null }) {
+                            Text(stringResource(R.string.servitor_cancel))
+                        }
+                    },
+                    title = { Text(stringResource(R.string.servitor_browser_resize_ask_title)) },
+                    text = {
+                        val screen = current.screen
+                        Text(
+                            if (screen != null) {
+                                stringResource(
+                                    R.string.servitor_browser_resize_past_display,
+                                    screen.width, screen.height, width, height,
+                                )
+                            } else {
+                                stringResource(R.string.servitor_browser_resize_unknown_display, width, height)
+                            },
+                        )
+                    },
+                )
+            }
             HandoffSlab(current, acting) { act { api.browserClearHandoff(sid) } }
             if (confirmingWipe) {
                 AlertDialog(
@@ -207,8 +283,12 @@ private fun BrowserControlsSlab(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onWipe: () -> Unit,
+    onTakeControl: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onTakeControl, enabled = !acting && current.up, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.servitor_browser_take_control))
+        }
         Button(onClick = onStart, enabled = !acting && !current.up, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.servitor_browser_start))
         }
@@ -220,6 +300,113 @@ private fun BrowserControlsSlab(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResizeSlab(
+    current: BrowserStatus,
+    acting: Boolean,
+    onResize: (Int, Int) -> Unit,
+    onFill: () -> Unit,
+) {
+    var customW by remember { mutableStateOf("") }
+    var customH by remember { mutableStateOf("") }
+    var badCustom by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Slab(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.servitor_browser_resize), style = MaterialTheme.typography.titleSmall)
+        val window = current.window
+        Text(
+            when {
+                window == null -> stringResource(R.string.servitor_browser_window_unknown)
+                current.screen != null -> stringResource(
+                    R.string.servitor_browser_window_display,
+                    window.width, window.height, current.screen.width, current.screen.height,
+                )
+                else -> stringResource(R.string.servitor_browser_window_display_unknown, window.width, window.height)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ResizePresets.forEach { preset ->
+                TextButton(onClick = { onResize(preset.width, preset.height) }, enabled = !acting) {
+                    Text(
+                        if (preset.width == 390 && preset.height == 844) {
+                            stringResource(R.string.servitor_browser_preset_phone)
+                        } else {
+                            "${preset.width}×${preset.height}"
+                        },
+                    )
+                }
+            }
+        }
+        Button(onClick = onFill, enabled = !acting, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.servitor_browser_fill_display))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = customW,
+                onValueChange = { customW = it; badCustom = false },
+                label = { Text(stringResource(R.string.servitor_browser_custom_width)) },
+                singleLine = true,
+                enabled = !acting,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            Text("×", modifier = Modifier.align(Alignment.CenterVertically))
+            OutlinedTextField(
+                value = customH,
+                onValueChange = { customH = it; badCustom = false },
+                label = { Text(stringResource(R.string.servitor_browser_custom_height)) },
+                singleLine = true,
+                enabled = !acting,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    val size = parseCustomSize(customW, customH)
+                    if (size == null) badCustom = true else onResize(size.first, size.second)
+                },
+                enabled = !acting,
+            ) { Text(stringResource(R.string.servitor_browser_apply)) }
+        }
+        if (badCustom) {
+            Text(
+                stringResource(R.string.servitor_browser_resize_range),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+private data class ResizePreset(val width: Int, val height: Int)
+
+private val ResizePresets = listOf(
+    ResizePreset(390, 844),
+    ResizePreset(800, 600),
+    ResizePreset(1440, 900),
+    ResizePreset(1920, 1080),
+    ResizePreset(2560, 1440),
+)
+
+/** A grow past a known display, or any size past an unknown one, re-raises the stack — so it asks first. */
+internal fun resizeNeedsConfirm(screen: BrowserScreenSize?, width: Int, height: Int): Boolean =
+    screen == null || width > screen.width || height > screen.height
+
+/** A custom size inside the server's range, or null. The server enforces the range too; this only keeps the input honest. */
+internal fun parseCustomSize(width: String, height: String): Pair<Int, Int>? {
+    val w = width.trim().toIntOrNull() ?: return null
+    val h = height.trim().toIntOrNull() ?: return null
+    return if (w in RESIZE_MIN_W..RESIZE_MAX_W && h in RESIZE_MIN_H..RESIZE_MAX_H) w to h else null
+}
+
+private const val RESIZE_MIN_W = 320
+private const val RESIZE_MAX_W = 2560
+private const val RESIZE_MIN_H = 240
+private const val RESIZE_MAX_H = 1440
 
 @Composable
 private fun HandoffSlab(current: BrowserStatus, acting: Boolean, onClear: () -> Unit) {

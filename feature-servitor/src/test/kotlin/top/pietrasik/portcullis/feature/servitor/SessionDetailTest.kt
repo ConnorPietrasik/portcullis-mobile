@@ -568,7 +568,7 @@ class SessionDetailTest {
     }
 
     private val browserStatusJson =
-        """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
+        """{"session_id":"s1","wanted":true,"up":true,"slot":"slot1","display":1,"cdp_port":9222,"vnc_port":5901,"cdp_url":"http://127.0.0.1:9222","cdp":{"answering":true,"browser":"chrome"},"window":null,"screen":null,"vnc_port_open":true,"xvfb_socket":true,"processes":3,"profile":{"path":"/profile","exists":true,"files":10,"bytes":1024,"age_days":1.5,"durable":true},"golden":{"path":"/golden","exists":false,"entries":0,"mode":null,"owner":null},"log":"","handoff":null,"watching":false,"subject":null,"problems":[]} """
 
     @Test
     fun `the browser status is read on attach`() = runBlocking {

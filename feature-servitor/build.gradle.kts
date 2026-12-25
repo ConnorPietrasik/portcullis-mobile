@@ -47,6 +47,7 @@ dependencies {
     // Thumbs are fetched through Coil, versioned by the listing row and revalidated by ETag.
     api(libs.coil.compose.core)
     implementation(libs.markdown.m3)
+    implementation(libs.markdown.code)
     // The table reads the renderer's parse directly, so name the parser rather than rely on transitivity.
     implementation(libs.intellij.markdown)
 

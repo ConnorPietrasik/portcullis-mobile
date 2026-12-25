@@ -17,6 +17,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import top.pietrasik.portcullis.core.network.ApiClient
 import top.pietrasik.portcullis.core.network.ApiResponse
 import top.pietrasik.portcullis.core.network.reason
@@ -30,6 +32,8 @@ import top.pietrasik.portcullis.core.network.once
 import top.pietrasik.portcullis.core.network.sse
 import top.pietrasik.portcullis.feature.servitor.models.BrowserHandoff
 import top.pietrasik.portcullis.feature.servitor.models.BrowserHandoffBody
+import top.pietrasik.portcullis.feature.servitor.models.BrowserResizeBody
+import top.pietrasik.portcullis.feature.servitor.models.BrowserResized
 import top.pietrasik.portcullis.feature.servitor.models.BrowserStarted
 import top.pietrasik.portcullis.feature.servitor.models.BrowserStatus
 import top.pietrasik.portcullis.feature.servitor.models.BrowserStopped
@@ -190,6 +194,15 @@ class ServitorApi(
     suspend fun browserStop(sid: String): Poll<BrowserStopped> =
         write(route(sid, BrowserRoute, Stop), null, BrowserStopped.serializer(), writing)
 
+    /** Resizes the window, or fills it when `maximized`. Past the live framebuffer the stack re-raises at the new geometry, so this rides the long timeout like the other browser writes. */
+    suspend fun browserResize(sid: String, body: BrowserResizeBody): Poll<BrowserResized> =
+        write(
+            route(sid, BrowserRoute, Resize),
+            omitJson.encodeToString(BrowserResizeBody.serializer(), body),
+            BrowserResized.serializer(),
+            writing,
+        )
+
     /** Stops the browser and deletes the slot's durable profile: saved logins and credentials. */
     suspend fun browserWipe(sid: String): Poll<BrowserWiped> =
         write(route(sid, BrowserRoute, Wipe), null, BrowserWiped.serializer(), writing)
@@ -226,6 +239,17 @@ class ServitorApi(
             is ApiResponse.Refused -> Poll(failure = answer.pollFailure())
             else -> Poll(failure = PollFailure.Unreachable(IOException("frame answered ${answer::class.simpleName}")))
         }
+    }
+
+    /** The interactive viewer's pipe: raw RFB bytes to the slot's screen. The caller owns the socket. */
+    fun browserSocket(sid: String, listener: WebSocketListener): WebSocket =
+        api.newWebSocket(Request.Builder().url(browserWsUrl(sid)).build(), listener)
+
+    internal fun browserWsUrl(sid: String): String {
+        val wsScheme = if (base.scheme == "https") "wss" else "ws"
+        val defaultPort = base.scheme == "https" && base.port == 443 || base.scheme != "https" && base.port == 80
+        val port = if (defaultPort) "" else ":${base.port}"
+        return "$wsScheme://${base.host}$port${route(sid, BrowserRoute, Ws).encodedPath}"
     }
 
     /** What the session was launched with. It never moves afterwards, so it is read, not held. */
@@ -849,11 +873,13 @@ private const val InstalledRoute = "installed"
 private const val Presets = "api/v1/presets"
 private const val CapabilitiesRoute = "capabilities"
 private const val BrowserRoute = "browser"
+private const val Resize = "resize"
 private const val Stop = "stop"
 private const val Wipe = "wipe"
 private const val Handoff = "handoff"
 private const val Watch = "watch"
 private const val Frame = "frame"
+private const val Ws = "ws"
 private const val Files = "api/v1/files"
 private const val Head = "head=1"
 private const val Want = "want"
