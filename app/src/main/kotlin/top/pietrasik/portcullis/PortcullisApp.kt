@@ -29,6 +29,7 @@ import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.network.NetworkMetering
 import top.pietrasik.portcullis.core.network.XhrHint
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.servitor.Bodies
@@ -99,6 +100,11 @@ object AppModule {
     @Provides
     @Singleton
     fun frames(@ApplicationContext context: Context): FramesPref = FramesPref(context)
+
+    @Provides
+    @Singleton
+    fun pollCadences(@ApplicationContext context: Context, metering: NetworkMetering): PollCadences =
+        PollCadences(context, metering)
 
     @Provides
     @Singleton

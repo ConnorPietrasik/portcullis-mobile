@@ -14,7 +14,13 @@ import kotlinx.serialization.Serializable
  */
 @Serializable data object Home : NavKey
 
+/** The home screen's own poll intervals; reached by the gear in its title. */
+@Serializable data object HomeSettings : NavKey
+
 @Serializable data object Panel : NavKey
+
+/** The panel's poll intervals; reached by the gear in its title. */
+@Serializable data object PanelSettings : NavKey
 
 @Serializable data object Gen : NavKey
 

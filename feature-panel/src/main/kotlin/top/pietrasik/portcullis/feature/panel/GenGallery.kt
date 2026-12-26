@@ -57,6 +57,7 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.LocalBodyTop
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.feature.panel.models.GenAutotag
@@ -84,6 +85,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun GallerySection(
     api: PanelApi,
+    cadences: PollCadences,
     images: ImageLoader,
     sources: MediaSource.Factory,
     overview: GenOverview?,
@@ -115,7 +117,9 @@ internal fun GallerySection(
 
     val asked = Question(filter, since, listed, walk.cursor, query)
     val choosing = rememberSaveable(asked, saver = SelectionSaver) { Selection() }
-    val page = polled(api, open, asked) { genJobs(filter, since, listed, walk.cursor, query) }
+    val page = polled(api, cadences, PanelPoll.GenJobs, open, asked) {
+        millis -> genJobs(filter, since, listed, walk.cursor, query, intervalMillis = millis)
+    }
     RefusalEffect(page.value.failure.isSessionGone, onSessionGone)
 
     // A turn empties the page and drags the scroll to the top with it: a stepped walk is

@@ -38,4 +38,8 @@
     <string name="reachability_away">Away</string>
     <string name="reachability_probing">Probing…</string>
     <string name="reachability_blocked">Local network access blocked</string>
+    <string name="home_settings">Home settings</string>
+    <string name="home_poll_group_home">Home</string>
+    <string name="home_poll_group_gpu">GPUs</string>
+    <string name="home_poll_verdict">Reachability</string>
 </resources>

@@ -25,9 +25,11 @@ import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
+import top.pietrasik.portcullis.core.ui.R as UiR
 import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.GenCounts
 import top.pietrasik.portcullis.feature.panel.models.GenOverview
@@ -46,6 +48,7 @@ fun GenScreen(
     sources: MediaSource.Factory,
     folds: Folds,
     listed: PageLimit,
+    cadences: PollCadences,
     onOpenCompose: () -> Unit,
     onOpenSettings: () -> Unit,
     onSessionGone: () -> Unit,
@@ -66,7 +69,7 @@ fun GenScreen(
             }
             IconButton(onClick = onOpenSettings) {
                 Icon(
-                    painterResource(R.drawable.ic_gear),
+                    painterResource(UiR.drawable.ic_gear),
                     contentDescription = stringResource(R.string.gen_settings),
                     modifier = Modifier.size(22.dp),
                 )
@@ -79,12 +82,13 @@ fun GenScreen(
         // Both sections read the overview: the slots are its slots, and the gallery's tabs take their
         // counts and its vocabulary from it. So one poll serves both, and a screen with the two folds
         // shut spends nothing on the metered link.
-        val overview = polled(api, slotsOpen || galleryOpen) { gen() }
+        val overview = polled(api, cadences, PanelPoll.Gen, slotsOpen || galleryOpen) { millis -> gen(millis) }
         RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
         Slots(overview.value, slotsOpen) { slotsOpen = !slotsOpen }
         GallerySection(
             api = api,
+            cadences = cadences,
             images = images,
             sources = sources,
             overview = overview.value.body,

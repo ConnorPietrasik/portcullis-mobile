@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +38,9 @@ import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.StoneWall
 import top.pietrasik.portcullis.feature.panel.GpuPane
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.feature.panel.PanelApi
+import top.pietrasik.portcullis.core.ui.R as UiR
 
 /**
  * The front door: what the host is doing, and the way in.
@@ -49,6 +52,8 @@ import top.pietrasik.portcullis.feature.panel.PanelApi
 internal fun HomeScreen(
     lan: LanOverride,
     panel: PanelApi,
+    cadences: PollCadences,
+    onOpenSettings: () -> Unit,
     onOpen: (NavKey) -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -56,11 +61,12 @@ internal fun HomeScreen(
     // cached verdict has expired, which is how a probe that ran while the phone was asleep gets
     // answered again without waiting for the network to change.
     var verdict by remember { mutableStateOf(lan.verdict()) }
-    OnScreenEffect {
+    val verdictMillis = cadences.millis(HomePoll.Verdict)
+    OnScreenEffect(verdictMillis) {
         while (true) {
             lan.refresh()
             verdict = lan.verdict()
-            delay(VERDICT_POLL_MS)
+            delay(verdictMillis)
         }
     }
 
@@ -71,10 +77,19 @@ internal fun HomeScreen(
         title = stringResource(R.string.app_name),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
+        actions = {
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    painterResource(UiR.drawable.ic_gear),
+                    contentDescription = stringResource(R.string.home_settings),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
     ) {
         Reachability(verdict, lan.permissionGranted)
         Spacer(Modifier.height(4.dp))
-        GpuPane(api = panel, onSessionGone = sessionGone)
+        GpuPane(api = panel, cadences = cadences, onSessionGone = sessionGone)
         Spacer(Modifier.height(4.dp))
         Apps(onOpen)
         Spacer(Modifier.height(8.dp))
@@ -203,5 +218,3 @@ private fun AppTile(
         }
     }
 }
-
-private const val VERDICT_POLL_MS = 2_000L

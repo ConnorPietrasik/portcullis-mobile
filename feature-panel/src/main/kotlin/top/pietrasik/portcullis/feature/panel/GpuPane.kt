@@ -16,6 +16,7 @@ import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.ErrorState
 import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.Slab
 
@@ -30,9 +31,9 @@ import top.pietrasik.portcullis.core.ui.Slab
  * is a claim the ledger keeps for a service that has stopped.
  */
 @Composable
-fun GpuPane(api: PanelApi, onSessionGone: () -> Unit) {
-    val readings = polled(api) { metrics(PanelApi.GLANCE_MS) }.value
-    val pool = polled(api) { gpus() }.value
+fun GpuPane(api: PanelApi, cadences: PollCadences, onSessionGone: () -> Unit) {
+    val readings = polled(api, cadences, PanelPoll.Glance) { millis -> metrics(millis) }.value
+    val pool = polled(api, cadences, PanelPoll.Gpus) { millis -> gpus(millis) }.value
     RefusalEffect(readings.failure.isSessionGone, onSessionGone)
     RefusalEffect(pool.failure.isSessionGone, onSessionGone)
 

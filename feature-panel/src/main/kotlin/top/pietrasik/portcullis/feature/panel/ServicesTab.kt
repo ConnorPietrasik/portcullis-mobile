@@ -30,6 +30,7 @@ import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
 import top.pietrasik.portcullis.core.ui.Folds
 import top.pietrasik.portcullis.core.ui.LoadingState
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.rememberFold
 import top.pietrasik.portcullis.feature.panel.models.ActionResult
@@ -53,20 +54,20 @@ import kotlinx.coroutines.launch
  * read once here and stopped when every section reading it is folded shut.
  */
 @Composable
-internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, onSessionGone: () -> Unit) {
+internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, cadences: PollCadences, onSessionGone: () -> Unit) {
     var gpusOpen by rememberFold(folds, "panel.gpus", true)
     var instancesOpen by rememberFold(folds, "panel.instances", true)
     var containersOpen by rememberFold(folds, "panel.containers", true)
     var definedOpen by rememberFold(folds, "panel.defined", true)
 
-    val pool = polled(api, gpusOpen || instancesOpen) { gpus() }
+    val pool = polled(api, cadences, PanelPoll.Gpus, gpusOpen || instancesOpen) { millis -> gpus(millis) }
     RefusalEffect(pool.value.failure.isSessionGone, onSessionGone)
 
-    val containers = polled(api, containersOpen || definedOpen) { containers() }
+    val containers = polled(api, cadences, PanelPoll.Containers, containersOpen || definedOpen) { millis -> containers(millis) }
     RefusalEffect(containers.value.failure.isSessionGone, onSessionGone)
 
     // Which actions ask before they run is panel-do's answer and not this screen's opinion.
-    val registry = polled(api) { actions() }
+    val registry = polled(api, cadences, PanelPoll.Actions) { millis -> actions(millis) }
     RefusalEffect(registry.value.failure.isSessionGone, onSessionGone)
 
     // The controls are held above the tabs, so their busy guard and last outcome outlive a trip
@@ -79,10 +80,10 @@ internal fun ServicesTab(api: PanelApi, controls: Controls, folds: Folds, onSess
     // A mutation's 401 ends the session the way a poll's does.
     RefusalEffect(controls.failure.isSessionGone, onSessionGone)
 
-    GpusSection(api, pool, controls, onSessionGone, gpusOpen) { gpusOpen = !gpusOpen }
+    GpusSection(api, cadences, pool, controls, onSessionGone, gpusOpen) { gpusOpen = !gpusOpen }
     InstancesSection(api, pool, controls, instancesOpen) { instancesOpen = !instancesOpen }
     ContainersSection(api, containers, controls, folds, containersOpen) { containersOpen = !containersOpen }
-    DefinedSection(api, containers, controls, onSessionGone, definedOpen) { definedOpen = !definedOpen }
+    DefinedSection(api, cadences, containers, controls, onSessionGone, definedOpen) { definedOpen = !definedOpen }
 
     controls.asking?.let { ask ->
         AlertDialog(
@@ -203,13 +204,14 @@ internal enum class Where { Gpus, Instances, Containers, Defined }
 @Composable
 private fun GpusSection(
     api: PanelApi,
+    cadences: PollCadences,
     pool: Polling<GpuPool>,
     controls: Controls,
     onSessionGone: () -> Unit,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    val readings = polled(api, open) { metrics(PanelApi.GLANCE_MS) }
+    val readings = polled(api, cadences, PanelPoll.Glance, open) { millis -> metrics(millis) }
     RefusalEffect(readings.value.failure.isSessionGone, onSessionGone)
 
     Section(R.string.panel_gpus, open, onToggle, readings.value) { metrics ->
@@ -551,13 +553,14 @@ private fun ContainerRow(api: PanelApi, container: Container, controls: Controls
 @Composable
 private fun DefinedSection(
     api: PanelApi,
+    cadences: PollCadences,
     containers: Polling<Containers>,
     controls: Controls,
     onSessionGone: () -> Unit,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    val defined = polled(api, open) { stackServices() }
+    val defined = polled(api, cadences, PanelPoll.Defined, open) { millis -> stackServices(millis) }
     RefusalEffect(defined.value.failure.isSessionGone, onSessionGone)
 
     Section(R.string.panel_defined, open, onToggle, defined.value) { services ->

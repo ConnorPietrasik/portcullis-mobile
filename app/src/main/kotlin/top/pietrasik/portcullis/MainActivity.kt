@@ -38,6 +38,7 @@ import top.pietrasik.portcullis.core.auth.StoredSession
 import top.pietrasik.portcullis.core.network.LanOverride
 import top.pietrasik.portcullis.core.network.NetworkMetering
 import top.pietrasik.portcullis.core.ui.Folds
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.LoadingState
 import top.pietrasik.portcullis.core.ui.PortcullisTheme
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
@@ -48,6 +49,7 @@ import top.pietrasik.portcullis.feature.panel.GenSettingsScreen
 import top.pietrasik.portcullis.feature.panel.PageLimit
 import top.pietrasik.portcullis.feature.panel.PanelApi
 import top.pietrasik.portcullis.feature.panel.PanelScreen
+import top.pietrasik.portcullis.feature.panel.PanelSettingsScreen
 import top.pietrasik.portcullis.feature.servitor.Bodies
 import top.pietrasik.portcullis.feature.servitor.FramesPref
 import top.pietrasik.portcullis.feature.servitor.Downloads
@@ -99,6 +101,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var pageLimit: PageLimit
+
+    @Inject
+    lateinit var cadences: PollCadences
 
     @Inject
     lateinit var bodies: Bodies
@@ -162,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 when (session) {
                     is StoredSession.Ready ->
                         SignedIn(
-                            lan, panel, servitor, metering, images, sources, folds, pageLimit, bodies, framePref, seenOutbox, downloads, uploads, signOut, onSessionRead,
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, cadences, bodies, framePref, seenOutbox, downloads, uploads, signOut, onSessionRead,
                         )
 
                     StoredSession.Locked -> LockedScreen(onUnlock)
@@ -217,6 +222,7 @@ private fun SignedIn(
     sources: MediaSource.Factory,
     folds: Folds,
     pageLimit: PageLimit,
+    cadences: PollCadences,
     bodies: Bodies,
     framePref: FramesPref,
     seenOutbox: SeenOutbox,
@@ -245,34 +251,50 @@ private fun SignedIn(
         popTransitionSpec = backTransition,
         predictivePopTransitionSpec = predictiveBackTransition,
         entryProvider = entryProvider {
-            entry<Home> {
-                HomeScreen(
-                    lan = lan,
-                    panel = panel,
-                    onOpen = { key: NavKey -> backStack.add(key) },
-                    onSignOut = {
-                        scope.launch {
-                            signOut()
-                            onSessionRead()
-                        }
-                    },
-                )
+            entry<HomeSettings> {
+                if (cadences.ready.value) HomeSettingsScreen(cadences = cadences)
             }
-            // Neither screen composes until the fold store has answered, so a stored fold is
-            // never drawn as its default first.
+            entry<Home> {
+                if (cadences.ready.value) {
+                    HomeScreen(
+                        lan = lan,
+                        panel = panel,
+                        cadences = cadences,
+                        onOpenSettings = { backStack.add(HomeSettings) },
+                        onOpen = { key: NavKey -> backStack.add(key) },
+                        onSignOut = {
+                            scope.launch {
+                                signOut()
+                                onSessionRead()
+                            }
+                        },
+                    )
+                }
+            }
+            // Screens wait on the stores they read, so a stored value is never drawn as its default first.
             entry<Panel> {
-                if (folds.ready.value) PanelScreen(api = panel, folds = folds, onSessionGone = onSessionGone)
+                if (folds.ready.value && cadences.ready.value) {
+                    PanelScreen(
+                        api = panel,
+                        folds = folds,
+                        cadences = cadences,
+                        onOpenSettings = { backStack.add(PanelSettings) },
+                        onSessionGone = onSessionGone,
+                    )
+                }
+            }
+            entry<PanelSettings> {
+                if (cadences.ready.value) PanelSettingsScreen(cadences = cadences)
             }
             entry<Gen> {
-                // The gallery asks for the page the phone chose, so it waits on that store too rather
-                // than asking on the default first.
-                if (folds.ready.value && pageLimit.ready.value) {
+                if (folds.ready.value && pageLimit.ready.value && cadences.ready.value) {
                     GenScreen(
                         api = panel,
                         images = images,
                         sources = sources,
                         folds = folds,
                         listed = pageLimit,
+                        cadences = cadences,
                         onOpenCompose = { backStack.add(GenCompose) },
                         onOpenSettings = { backStack.add(GenSettings) },
                         onSessionGone = onSessionGone,
@@ -280,12 +302,23 @@ private fun SignedIn(
                 }
             }
             entry<GenCompose> {
-                // No store to wait for: the composer reads the fleet and writes one job.
-                GenComposeScreen(api = panel, images = images, onSessionGone = onSessionGone)
+                if (cadences.ready.value) {
+                    GenComposeScreen(
+                        api = panel,
+                        images = images,
+                        cadences = cadences,
+                        onSessionGone = onSessionGone,
+                    )
+                }
             }
             entry<GenSettings> {
-                if (pageLimit.ready.value) {
-                    GenSettingsScreen(api = panel, listed = pageLimit, onSessionGone = onSessionGone)
+                if (pageLimit.ready.value && cadences.ready.value) {
+                    GenSettingsScreen(
+                        api = panel,
+                        listed = pageLimit,
+                        cadences = cadences,
+                        onSessionGone = onSessionGone,
+                    )
                 }
             }
             entry<Servitor> {

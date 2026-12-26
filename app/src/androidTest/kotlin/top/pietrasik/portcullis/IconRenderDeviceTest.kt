@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import top.pietrasik.portcullis.feature.panel.R as PanelR
+import top.pietrasik.portcullis.core.ui.R as UiR
 
 // Android's vector renderer is not obliged to read a path the way a design tool does: a
 // stroke-only path gets filled, which covered the arch opening and left a dark slab. Nothing
@@ -87,7 +87,7 @@ class IconRenderDeviceTest {
     // and the cog reads as a blob at 22dp.
     @Test
     fun theGearKeepsItsHole() {
-        val fg = draw(PanelR.drawable.ic_gear)
+        val fg = draw(UiR.drawable.ic_gear)
         assertEquals(0, alphaAt(fg, 12.0, 12.0, 24.0))  // the hole
         assertTrue(alphaAt(fg, 12.0, 7.0, 24.0) > 0)    // the rim between the hole and the teeth
         assertTrue(alphaAt(fg, 12.0, 4.0, 24.0) > 0)    // a tooth, on the vertical

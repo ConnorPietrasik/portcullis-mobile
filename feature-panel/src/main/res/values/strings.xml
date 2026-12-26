@@ -276,4 +276,15 @@
         <item quantity="one">No slot answers for %1$s, so saving drops it.</item>
         <item quantity="other">No slot answers for %1$s, so saving drops them.</item>
     </plurals>
+
+    <string name="panel_settings">Panel settings</string>
+    <string name="poll_group_panel">Panel</string>
+    <string name="poll_group_gen">Gen</string>
+    <string name="poll_readings">Readings</string>
+    <string name="poll_gpu_readings">GPU readings</string>
+    <string name="poll_gpu_pool">GPU pool</string>
+    <string name="poll_actions">Actions</string>
+    <string name="gen_history">History</string>
+    <string name="poll_gen_overview">Overview</string>
+    <string name="gen_settings_fleet">Fleet</string>
 </resources>

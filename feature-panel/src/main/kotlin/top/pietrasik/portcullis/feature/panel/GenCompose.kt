@@ -41,6 +41,7 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.PollCadences
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
@@ -66,7 +67,12 @@ import top.pietrasik.portcullis.feature.panel.models.GenSweepResults
  * take one, an image edit's first picture.
  */
 @Composable
-fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Unit) {
+fun GenComposeScreen(
+    api: PanelApi,
+    images: ImageLoader,
+    cadences: PollCadences,
+    onSessionGone: () -> Unit,
+) {
     // Above the screen because the painter is raised over the composer, not inside it. The draft
     // outliving the controls that raise it is the point: queueing the same prompt twice is a thing
     // to want.
@@ -81,7 +87,7 @@ fun GenComposeScreen(api: PanelApi, images: ImageLoader, onSessionGone: () -> Un
             scrollable = true,
             backdrop = { StoneWall(Modifier.matchParentSize()) },
         ) {
-            val overview = polled(api) { gen(PanelApi.FLEET_MS) }
+            val overview = polled(api, cadences, PanelPoll.GenFleet) { millis -> gen(millis) }
             RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
             val send = remember(api) { Send() }

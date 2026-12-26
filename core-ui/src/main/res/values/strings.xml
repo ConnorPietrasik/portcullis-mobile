@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="session_gone">The edge no longer accepts this session. Sign out and back in.</string>
+    <string name="poll_cadence_wifi">Wi-Fi</string>
+    <string name="poll_cadence_cellular">Cellular</string>
+    <string name="poll_cadence_title">%1$s interval</string>
+    <string name="poll_cadence_on_wifi">On Wi-Fi — the faster figures are being spent.</string>
+    <string name="poll_cadence_on_cellular">On cellular — the slower figures are being spent to save data.</string>
+    <string name="poll_cadence_note">Cellular is metered, so the slower figures are what a metered link reads. Open sections re-read at the interval shown; a closed one reads nothing.</string>
 </resources>

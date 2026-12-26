@@ -101,15 +101,15 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
         poll(intervalMillis, cached<GpuPool>("gpus")) { send("gpus", GpuPool.serializer()) }
 
     /** The last update run and what it did, newest first. */
-    fun update(): Flow<Poll<UpdateReport>> =
-        poll(UPDATE_MS, cached<UpdateReport>("update")) { send("update", UpdateReport.serializer()) }
+    fun update(intervalMillis: Long = UPDATE_MS): Flow<Poll<UpdateReport>> =
+        poll(intervalMillis, cached<UpdateReport>("update")) { send("update", UpdateReport.serializer()) }
 
     /** What the repo would move to. Expensive to compute, so the slowest poll. */
-    fun updatePreview(): Flow<Poll<UpdatePreview>> =
-        poll(PREVIEW_MS, cached<UpdatePreview>("update/preview")) { send("update/preview", UpdatePreview.serializer()) }
+    fun updatePreview(intervalMillis: Long = PREVIEW_MS): Flow<Poll<UpdatePreview>> =
+        poll(intervalMillis, cached<UpdatePreview>("update/preview")) { send("update/preview", UpdatePreview.serializer()) }
 
-    fun containers(): Flow<Poll<Containers>> =
-        poll(CONTAINERS_MS, cached<Containers>("containers")) { send("containers", Containers.serializer()) }
+    fun containers(intervalMillis: Long = CONTAINERS_MS): Flow<Poll<Containers>> =
+        poll(intervalMillis, cached<Containers>("containers")) { send("containers", Containers.serializer()) }
 
     /**
      * What the deployed compose defines, whether or not a container is up for it.
@@ -119,12 +119,12 @@ class PanelApi(private val api: ApiClient, base: HttpUrl) {
     fun stackServices(intervalMillis: Long = STACK_SERVICES_MS): Flow<Poll<StackServices>> =
         poll(intervalMillis, cached<StackServices>("stack-services")) { send("stack-services", StackServices.serializer()) }
 
-    fun llmSettings(): Flow<Poll<LlmSettings>> =
-        poll(LLM_MS, cached<LlmSettings>("settings/llm")) { send("settings/llm", LlmSettings.serializer()) }
+    fun llmSettings(intervalMillis: Long = LLM_MS): Flow<Poll<LlmSettings>> =
+        poll(intervalMillis, cached<LlmSettings>("settings/llm")) { send("settings/llm", LlmSettings.serializer()) }
 
     /** A process list nobody reads while they are not looking at it, so nothing polls it here. */
-    fun procs(): Flow<Poll<Procs>> =
-        poll(PROCS_MS, cached<Procs>("procs")) { send("procs", Procs.serializer()) }
+    fun procs(intervalMillis: Long = PROCS_MS): Flow<Poll<Procs>> =
+        poll(intervalMillis, cached<Procs>("procs")) { send("procs", Procs.serializer()) }
 
     /**
      * The gen overview: the slots, the settings and the in-flight set. Revalidates by etag, so an

@@ -31,6 +31,7 @@ android {
 dependencies {
     // api so feature modules do not re-declare the BOM.
     api(platform(libs.androidx.compose.bom))
+    api(project(":core-network"))
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.material3)
 
@@ -38,4 +39,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

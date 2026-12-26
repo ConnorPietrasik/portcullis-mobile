@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,10 @@ import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.apiJson
 import top.pietrasik.portcullis.core.network.isSessionGone
 import top.pietrasik.portcullis.core.ui.EmptyState
+import top.pietrasik.portcullis.core.ui.PollCadenceFootnote
+import top.pietrasik.portcullis.core.ui.PollCadenceRow
+import top.pietrasik.portcullis.core.ui.PollCadences
+import top.pietrasik.portcullis.core.ui.R as UiR
 import top.pietrasik.portcullis.core.ui.RefusalEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
@@ -65,13 +70,18 @@ import kotlinx.serialization.json.buildJsonObject
  * target's pickers have to offer.
  */
 @Composable
-fun GenSettingsScreen(api: PanelApi, listed: PageLimit, onSessionGone: () -> Unit) {
+fun GenSettingsScreen(
+    api: PanelApi,
+    listed: PageLimit,
+    cadences: PollCadences,
+    onSessionGone: () -> Unit,
+) {
     ScaffoldScreen(
         title = stringResource(R.string.gen_settings),
         scrollable = true,
         backdrop = { StoneWall(Modifier.matchParentSize()) },
     ) {
-        val overview = polled(api) { gen(PanelApi.FLEET_MS) }
+        val overview = polled(api, cadences, PanelPoll.GenFleet) { millis -> gen(millis) }
         RefusalEffect(overview.value.failure.isSessionGone, onSessionGone)
 
         // The edits outlive the sections that raise them, and die with the page: what they hold is
@@ -83,6 +93,8 @@ fun GenSettingsScreen(api: PanelApi, listed: PageLimit, onSessionGone: () -> Uni
         LaunchedEffect(overview.value) {
             overview.value.body?.let { body -> edits.value = edits.value.pruned(body) }
         }
+
+        Cadences(cadences)
 
         States(overview.value) { view ->
             Purposes(view, edits)
@@ -103,6 +115,26 @@ fun GenSettingsScreen(api: PanelApi, listed: PageLimit, onSessionGone: () -> Uni
                 )
             }
             SaveRow(save, edits.value) { api.patchGenSettings(patchFor(view, edits.value)) }
+        }
+    }
+}
+
+/** Gen poll intervals. Phone-local: not part of the edits the page saves. */
+@Composable
+private fun Cadences(cadences: PollCadences) {
+    val link by cadences.link.collectAsState()
+    PollCadenceFootnote(link)
+    Footnote(stringResource(UiR.string.poll_cadence_note))
+    Slab(Modifier.fillMaxWidth()) {
+        Heading(R.string.poll_group_gen)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PanelPoll.entries.filter { it.group == PollGroup.Gen }.forEach { endpoint ->
+                PollCadenceRow(
+                    label = stringResource(endpoint.label),
+                    cadence = cadences.cadence(endpoint),
+                    live = link,
+                ) { picked -> cadences.choose(endpoint, picked) }
+            }
         }
     }
 }
