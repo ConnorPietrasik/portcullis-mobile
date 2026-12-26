@@ -83,8 +83,13 @@ class KeystoreSessionStore(
     fun read(): StoredSession {
         if (!blobFile.exists()) return StoredSession.Absent
 
+        val blob = blobFile.readBytes()
+        // A save cut short by a kill or a full disk leaves a file too short for open() to look at,
+        // and onCreate reads before any UI is up to offer a way out of it.
+        if (blob.size < SessionCipher.MIN_BLOB_BYTES) return StoredSession.Unusable
+
         val plain = try {
-            cipher().open(blobFile.readBytes())
+            cipher().open(blob)
         } catch (_: UserNotAuthenticatedException) {
             return StoredSession.Locked
         } catch (_: GeneralSecurityException) {

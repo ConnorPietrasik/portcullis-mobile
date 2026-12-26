@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import top.pietrasik.portcullis.core.auth.KeystoreSessionStore
+import top.pietrasik.portcullis.core.auth.SessionCipher
 import top.pietrasik.portcullis.core.auth.SessionLockedException
 import top.pietrasik.portcullis.core.auth.StoredSession
 
@@ -60,6 +61,18 @@ class SessionVaultDeviceTest {
         vault.blobFile.writeBytes(ByteArray(64) { it.toByte() })
 
         assertEquals(StoredSession.Unusable, vault.read())
+        vault.clear()
+    }
+
+    // Short enough that open() refuses it outright rather than failing to authenticate it.
+    @Test
+    fun aTruncatedBlobIsUnusableRatherACrash() {
+        val vault = store()
+        listOf(0, SessionCipher.MIN_BLOB_BYTES - 1).forEach { size ->
+            vault.blobFile.writeBytes(ByteArray(size))
+
+            assertEquals(StoredSession.Unusable, vault.read())
+        }
         vault.clear()
     }
 

@@ -24,16 +24,19 @@ class SessionCipher(private val key: SecretKey) {
     }
 
     fun open(blob: ByteArray): ByteArray {
-        require(blob.size > IV_BYTES) { "blob is too short to hold an IV" }
+        require(blob.size >= MIN_BLOB_BYTES) { "blob is too short to hold an IV" }
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES))
         }
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }
 
-    private companion object {
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
-        const val TAG_BITS = 128
+    companion object {
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val IV_BYTES = 12
+        private const val TAG_BITS = 128
+
+        /** Shortest blob [open] accepts, for a caller holding a blob read off disk. */
+        const val MIN_BLOB_BYTES = IV_BYTES + 1
     }
 }
