@@ -18,7 +18,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,12 +32,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import top.pietrasik.portcullis.core.network.Poll
 import top.pietrasik.portcullis.core.network.PollFailure
 import top.pietrasik.portcullis.core.network.isSessionGone
+import top.pietrasik.portcullis.core.ui.OnScreenEffect
 import top.pietrasik.portcullis.core.ui.ScaffoldScreen
 import top.pietrasik.portcullis.core.ui.Slab
 import top.pietrasik.portcullis.core.ui.StoneWall
@@ -72,10 +73,18 @@ fun BrowserScreen(
             clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
         }, onSessionGone)
     }
-    LaunchedEffect(viewer, viewerOpen) {
-        if (viewerOpen) viewer.start() else viewer.close()
+    // The pipe rides the screen: backgrounding the app closes it, so a viewer nobody looks at stops
+    // pulling frames, and coming back opens a new one.
+    OnScreenEffect(viewer, viewerOpen) {
+        if (viewerOpen) {
+            viewer.start()
+            try {
+                awaitCancellation()
+            } finally {
+                viewer.close()
+            }
+        }
     }
-    DisposableEffect(viewer) { onDispose { viewer.close() } }
     // Loads and writes all write `status`, so they take turns: a load issued before a write
     // lands must not overwrite the write's answer.
     val loadMutex = remember(sid) { Mutex() }
