@@ -111,7 +111,9 @@ internal class RfbViewer(
     private var pendingHandles = 0
 
     /** Decode targets, rotating. Three, so the one being filled was last on display three
-     * publishes ago, and a bitmap the renderer may still be drawing is never written under it. */
+     * publishes ago, and a bitmap the renderer may still be drawing is never written under it.
+     * Each publish is a different object from the previous one, so assigning it invalidates
+     * the display even though `setPixels` writes in place. */
     private val decodeTargets = arrayOfNulls<Bitmap>(3)
 
     private var decodeTarget = 0
@@ -151,11 +153,6 @@ internal class RfbViewer(
     private val _framebufferSize = mutableStateOf<Pair<Int, Int>?>(null)
 
     val framebufferSize: State<Pair<Int, Int>?> = _framebufferSize
-
-    /** Bumped on every published frame, so the Image re-reads the bitmap. */
-    private val _frame = mutableIntStateOf(0)
-
-    val frame: State<Int> = _frame
 
     /** Bumped on each handshake, so pending keyboard text can be re-sent on a new pipe. */
     private val _connection = mutableIntStateOf(0)
@@ -370,10 +367,7 @@ internal class RfbViewer(
                 decodeTarget = 0
                 _bitmap.value = Bitmap.createBitmap(event.width, event.height, Bitmap.Config.ARGB_8888)
             }
-            is RfbEvent.Updated -> fresh?.let {
-                _bitmap.value = it
-                _frame.value++
-            }
+            is RfbEvent.Updated -> fresh?.let { _bitmap.value = it }
             is RfbEvent.CutText -> if (event.text.isNotEmpty()) onCutText(event.text)
             is RfbEvent.Failed -> {
                 socket = null
@@ -397,7 +391,6 @@ internal fun BrowserViewer(viewer: RfbViewer, onClose: () -> Unit, modifier: Mod
     val phase by viewer.phase
     val bitmap by viewer.bitmap
     val size by viewer.framebufferSize
-    val frame by viewer.frame
     val endedCode by viewer.endedCode
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -467,9 +460,8 @@ internal fun BrowserViewer(viewer: RfbViewer, onClose: () -> Unit, modifier: Mod
                 // unzoomed: the old pan would point at a geometry that no longer exists.
                 LaunchedEffect(currentSize) { transform.reset() }
                 val aspect = currentSize.first.toFloat() / currentSize.second
-                // `frame` is read above so each new frame recomposes here and a fresh
-                // ImageBitmap wrapper is made for the same Bitmap object. Gestures live on
-                // the viewport, so they see the zoomed image wherever it has been panned to.
+                // Gestures live on the viewport, so they see the zoomed image wherever it
+                // has been panned to.
                 val rect = transform.drawnRect(constraints.maxWidth, constraints.maxHeight, aspect)
                 Box(
                     Modifier.fillMaxSize().clip(RectangleShape)
