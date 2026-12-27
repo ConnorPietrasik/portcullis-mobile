@@ -360,7 +360,12 @@ internal fun FileRow(
     var menuAt by remember(id) { mutableStateOf<Offset?>(null) }
     Box {
         Row(
-            Modifier.fillMaxWidth().pointerInput(id) { detectTapGestures(onTap = { onChoose() }, onLongPress = { menuAt = it }) },
+            Modifier.fillMaxWidth().pointerInput(id) {
+                detectTapGestures(
+                    onTap = { if (it.x < ThumbSize.toPx()) onChoose() else menuAt = it },
+                    onLongPress = { menuAt = it },
+                )
+            },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
