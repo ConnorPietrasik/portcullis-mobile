@@ -56,3 +56,17 @@ import kotlinx.serialization.Serializable
 
 /** The picture tool: local work, but it rides the same stack as everything else. */
 @Serializable data object Shrink : NavKey
+
+/**
+ * The session a key belongs to, or null for the keys that belong to none. A release is reported by
+ * session id, so the stack has to be asked whether its top is that same session rather than merely
+ * one of them.
+ */
+internal fun NavKey?.sidOf(): String? =
+    when (this) {
+        is ServitorSession -> sid
+        is ServitorFiles -> sid
+        is ServitorBrowser -> sid
+        is ServitorSessionSettings -> sid
+        else -> null
+    }

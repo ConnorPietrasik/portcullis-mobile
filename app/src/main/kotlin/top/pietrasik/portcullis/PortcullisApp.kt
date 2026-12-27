@@ -37,6 +37,7 @@ import top.pietrasik.portcullis.feature.servitor.FramesPref
 import top.pietrasik.portcullis.feature.servitor.Downloads
 import top.pietrasik.portcullis.feature.servitor.Uploads
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
+import top.pietrasik.portcullis.feature.servitor.Sends
 import top.pietrasik.portcullis.feature.servitor.ServitorApi
 import top.pietrasik.portcullis.feature.servitor.ThumbFetcher
 import javax.inject.Inject
@@ -180,6 +181,10 @@ object AppModule {
     @Singleton
     fun uploads(): Uploads = Uploads()
 
+    @Provides
+    @Singleton
+    fun sends(): Sends = Sends()
+
     /** Every routed hostname ends in this, which is the only thing the override matches on. */
     const val DOMAIN = "pietrasik.top"
 
@@ -206,7 +211,25 @@ class SignOut @Inject constructor(
     private val cookies: SessionCookieJar,
 ) {
 
-    suspend operator fun invoke() = withContext(Dispatchers.IO) {
+    /** Ends the session whatever the portal makes of it. For when the user asks by name. */
+    suspend operator fun invoke() = withContext(Dispatchers.IO) { end() }
+
+    /**
+     * Ends the session only once the portal has confirmed it is gone. A 401 from one endpoint is
+     * not proof on its own, and signing out costs a password and a code, so a refusal the portal
+     * will not corroborate leaves the session standing — including one it could not be asked about,
+     * which is no more evidence than the refusal that prompted it. The user can still sign out.
+     *
+     * @return true when the session was ended.
+     */
+    suspend fun ifGone(): Boolean = withContext(Dispatchers.IO) {
+        // Only a definite "gone" acts: a live session, or one the portal would not answer for.
+        if (authelia.sessionLive() != false) return@withContext false
+        end()
+        true
+    }
+
+    private fun end() {
         try {
             authelia.logout()
         } catch (_: Exception) {

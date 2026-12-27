@@ -62,6 +62,7 @@ import top.pietrasik.portcullis.feature.servitor.FilesScreen
 import top.pietrasik.portcullis.feature.servitor.LearningsScreen
 import top.pietrasik.portcullis.feature.servitor.ShelvesScreen
 import top.pietrasik.portcullis.feature.servitor.SeenOutbox
+import top.pietrasik.portcullis.feature.servitor.Sends
 import top.pietrasik.portcullis.feature.servitor.SessionScreen
 import top.pietrasik.portcullis.feature.servitor.SessionSettingsScreen
 import javax.inject.Inject
@@ -121,6 +122,9 @@ class MainActivity : ComponentActivity() {
     lateinit var uploads: Uploads
 
     @Inject
+    lateinit var sends: Sends
+
+    @Inject
     lateinit var signOut: SignOut
 
     private var session by mutableStateOf<StoredSession>(StoredSession.Absent)
@@ -167,7 +171,7 @@ class MainActivity : ComponentActivity() {
                 when (session) {
                     is StoredSession.Ready ->
                         SignedIn(
-                            lan, panel, servitor, metering, images, sources, folds, pageLimit, cadences, bodies, framePref, seenOutbox, downloads, uploads, signOut, onSessionRead,
+                            lan, panel, servitor, metering, images, sources, folds, pageLimit, cadences, bodies, framePref, seenOutbox, downloads, uploads, sends, signOut, onSessionRead,
                         )
 
                     StoredSession.Locked -> LockedScreen(onUnlock)
@@ -228,6 +232,7 @@ private fun SignedIn(
     seenOutbox: SeenOutbox,
     downloads: Downloads,
     uploads: Uploads,
+    sends: Sends,
     signOut: SignOut,
     onSessionRead: () -> Unit,
 ) {
@@ -238,10 +243,7 @@ private fun SignedIn(
 
     // A screen can see the same refusal in one frame; only the first signs out.
     val onSessionGone = rememberSessionGone {
-        scope.launch {
-            signOut()
-            onSessionRead()
-        }
+        signOut.ifGone().also { if (it) onSessionRead() }
     }
 
     NavDisplay(
@@ -264,10 +266,12 @@ private fun SignedIn(
                         onOpen = { key: NavKey -> backStack.add(key) },
                         onSignOut = {
                             scope.launch {
+                                // Asked for by name, so the portal is not asked whether to agree.
                                 signOut()
                                 onSessionRead()
                             }
                         },
+                        onSessionGone = onSessionGone,
                     )
                 }
             }
@@ -327,6 +331,7 @@ private fun SignedIn(
                     seen = seenOutbox,
                     downloads = downloads,
                     uploads = uploads,
+                    sends = sends,
                     onOpen = { row -> backStack.add(ServitorSession(row.id, row.displayName)) },
                     onOpenCreate = { backStack.add(ServitorCreate) },
                     onOpenShelves = { backStack.add(ServitorShelves) },
@@ -346,15 +351,18 @@ private fun SignedIn(
                 )
             }
             entry<ServitorSession> {
-                // Pop once, and only if this entry is still on top: several paths report a release,
-                // and a delayed one must not pop the list behind it.
+                // Pop once, and only if this session is still on top: several paths report a
+                // release, and a delayed one must not pop the list behind it. The sid is the
+                // identity, not the type — a late report for a session the user has left must not
+                // eject the one they are in.
                 var released by rememberSaveable { mutableStateOf(false) }
                 val onReleased = {
-                    if (!released && backStack.lastOrNull() is ServitorSession) {
+                    if (!released && (backStack.lastOrNull() as? ServitorSession)?.sid == it.sid) {
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
                         uploads.forget(it.sid)
+                        sends.forget(it.sid)
                         backStack.removeAt(backStack.lastIndex)
                     }
                 }
@@ -368,6 +376,7 @@ private fun SignedIn(
                         metering = metering,
                         seen = seenOutbox,
                         uploads = uploads,
+                        sends = sends,
                         onOpenFiles = { backStack.add(ServitorFiles(it.sid, it.name)) },
                         onOpenBrowser = { backStack.add(ServitorBrowser(it.sid)) },
                         onOpenSettings = { backStack.add(ServitorSessionSettings(it.sid)) },
@@ -379,17 +388,18 @@ private fun SignedIn(
                 }
             }
             entry<ServitorFiles> {
-                // Pop once, and only if this entry is still on top: several paths report a release,
-                // and a delayed one must not pop a session opened since. A release from here pops
-                // the files page and the session behind it.
+                // Pop once, and only while this session is still on top: several paths report a
+                // release, and a delayed one must not pop a session opened since. A release from
+                // here pops the files page and the session behind it.
                 var released by rememberSaveable { mutableStateOf(false) }
                 val onReleased = {
-                    if (!released && backStack.lastOrNull() is ServitorFiles) {
+                    if (!released && (backStack.lastOrNull() as? ServitorFiles)?.sid == it.sid) {
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
                         uploads.forget(it.sid)
-                        while (backStack.lastOrNull() is ServitorFiles || backStack.lastOrNull() is ServitorSession) {
+                        sends.forget(it.sid)
+                        while (backStack.lastOrNull().sidOf() == it.sid) {
                             backStack.removeAt(backStack.lastIndex)
                         }
                     }
@@ -411,12 +421,13 @@ private fun SignedIn(
                 // A release from here pops the browser page and the session behind it.
                 var released by rememberSaveable { mutableStateOf(false) }
                 val onReleased = {
-                    if (!released && backStack.lastOrNull() is ServitorBrowser) {
+                    if (!released && (backStack.lastOrNull() as? ServitorBrowser)?.sid == it.sid) {
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
                         uploads.forget(it.sid)
-                        while (backStack.lastOrNull() is ServitorBrowser || backStack.lastOrNull() is ServitorSession) {
+                        sends.forget(it.sid)
+                        while (backStack.lastOrNull().sidOf() == it.sid) {
                             backStack.removeAt(backStack.lastIndex)
                         }
                     }
@@ -432,12 +443,15 @@ private fun SignedIn(
                 // A release from here pops the settings page and the session behind it.
                 var released by rememberSaveable { mutableStateOf(false) }
                 val onReleased = {
-                    if (!released && backStack.lastOrNull() is ServitorSessionSettings) {
+                    if (!released &&
+                        (backStack.lastOrNull() as? ServitorSessionSettings)?.sid == it.sid
+                    ) {
                         released = true
                         seenOutbox.forget(it.sid)
                         downloads.forget(it.sid)
                         uploads.forget(it.sid)
-                        while (backStack.lastOrNull() is ServitorSessionSettings || backStack.lastOrNull() is ServitorSession) {
+                        sends.forget(it.sid)
+                        while (backStack.lastOrNull().sidOf() == it.sid) {
                             backStack.removeAt(backStack.lastIndex)
                         }
                     }

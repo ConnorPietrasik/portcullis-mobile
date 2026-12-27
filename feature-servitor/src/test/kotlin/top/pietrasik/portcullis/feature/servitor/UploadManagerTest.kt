@@ -317,8 +317,11 @@ class UploadManagerTest {
         assertEquals(1, second.releases)
 
         enqueueSuccess("a.bin")
-        waitUntil { landed.isNotEmpty() }
+        // The running upload still reaches the server, but reports to nobody: the screen that
+        // started it is gone, and a callback into it would land on state nothing reads.
+        waitUntil { server.requestCount == 3 }
         assertEquals(3, server.requestCount)
+        assertTrue(landed.isEmpty())
         assertTrue(uploads.forSid("s1").items.value.isEmpty())
     }
 }

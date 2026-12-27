@@ -56,6 +56,7 @@ internal fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpen: (NavKey) -> Unit,
     onSignOut: () -> Unit,
+    onSessionGone: () -> Unit,
 ) {
     // verdict() reads a cache, so polling it costs nothing; refresh() puts a probe back when the
     // cached verdict has expired, which is how a probe that ran while the phone was asleep gets
@@ -69,9 +70,6 @@ internal fun HomeScreen(
             delay(verdictMillis)
         }
     }
-
-    // The pane's two endpoints can see the same refusal in one frame; only the first signs out.
-    val sessionGone = rememberSessionGone(onSignOut)
 
     ScaffoldScreen(
         title = stringResource(R.string.app_name),
@@ -89,7 +87,7 @@ internal fun HomeScreen(
     ) {
         Reachability(verdict, lan.permissionGranted)
         Spacer(Modifier.height(4.dp))
-        GpuPane(api = panel, cadences = cadences, onSessionGone = sessionGone)
+        GpuPane(api = panel, cadences = cadences, onSessionGone = onSessionGone)
         Spacer(Modifier.height(4.dp))
         Apps(onOpen)
         Spacer(Modifier.height(8.dp))

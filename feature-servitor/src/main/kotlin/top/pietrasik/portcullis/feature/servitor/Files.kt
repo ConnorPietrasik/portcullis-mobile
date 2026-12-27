@@ -210,9 +210,10 @@ class Downloads {
     private var shelf: FileDownload? = null
 
     /** Drops a released session's download state. A download already running keeps its own
-     * scope and lands on its own; the next [forSid] starts fresh. */
+     * scope and lands on its own, but reports to nobody: its screen is gone. The next [forSid]
+     * starts fresh. */
     fun forget(sid: String) {
-        bySid.remove(sid)
+        bySid.remove(sid)?.forget()
     }
 }
 
@@ -240,6 +241,8 @@ class FileDownload(context: Context) {
 
     private var newest = Outcome()
 
+    private var forgotten = false
+
     val failure: PollFailure? get() = newest.failure.value
 
     val saved: String? get() = newest.saved.value
@@ -264,7 +267,7 @@ class FileDownload(context: Context) {
                 val landed = withContext(Dispatchers.IO) { land(name, mime, fetch) }
                 mine.failure.value = landed.failure
                 mine.saved.value = landed.name
-                onDone(landed.failure, landed.name)
+                if (!forgotten) onDone(landed.failure, landed.name)
             } finally {
                 running--
                 _busy.value = running > 0
@@ -273,6 +276,11 @@ class FileDownload(context: Context) {
     }
 
     private class Landed(val failure: PollFailure?, val name: String?)
+
+    /** A released session has no screen left to report to; the file still lands. */
+    fun forget() {
+        forgotten = true
+    }
 
     // Every exit that did not publish deletes the pending entry, including the store
     // throwing: a pending entry nobody finishes is an orphan the Files app never shows.

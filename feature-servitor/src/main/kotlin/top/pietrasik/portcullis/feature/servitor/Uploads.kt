@@ -195,7 +195,7 @@ class UploadManager {
         } catch (cause: Exception) {
             setState(pending.item.id, UploadState.Failed(PollFailure.Unreachable(cause)))
             releaseForgotten(pending)
-            pending.onFailure(PollFailure.Unreachable(cause))
+            if (!forgotten) pending.onFailure(PollFailure.Unreachable(cause))
             return
         }
         // A cancel that landed after delivery does not undo it.
@@ -211,11 +211,11 @@ class UploadManager {
             retryable.remove(pending.item.id)
             pending.upload.source.release()
             _items.value = _items.value.filter { it.id != pending.item.id }
-            pending.onDone(answer.body?.name)
+            if (!forgotten) pending.onDone(answer.body?.name)
         } else {
             setState(pending.item.id, UploadState.Failed(failure))
             releaseForgotten(pending)
-            pending.onFailure(failure)
+            if (!forgotten) pending.onFailure(failure)
         }
     }
 

@@ -86,6 +86,14 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.mockwebserver3)
+    testImplementation(libs.mockwebserver3.junit5)
+    testImplementation(libs.kotlinx.coroutines.test)
+    // SignOut's portal check reads JSON, and android.jar's org.json throws "Stub!" off-device.
+    testImplementation(libs.json)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 // dev/build.sh leaves this on, so a debug APK is ungated unless the environment says otherwise.

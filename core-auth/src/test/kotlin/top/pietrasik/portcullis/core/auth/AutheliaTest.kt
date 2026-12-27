@@ -142,6 +142,36 @@ class AutheliaTest {
         assertEquals("/api/logout", server.takeRequest().target)
     }
 
+    // The 401 that signs a user out is one endpoint's opinion; only the portal's own answer is
+    // evidence, and an unanswered question must not be read as a verdict.
+    @Test
+    fun `a live session is confirmed by the portal`() {
+        server.enqueue(json(200, """{"status":"OK","data":{"username":"p","authentication_level":2}}"""))
+
+        assertEquals(true, client.sessionLive())
+    }
+
+    @Test
+    fun `an anonymous portal refutes the session`() {
+        server.enqueue(json(200, """{"status":"OK","data":{"username":"","authentication_level":0}}"""))
+
+        assertEquals(false, client.sessionLive())
+    }
+
+    @Test
+    fun `a portal that does not answer says nothing about the session`() {
+        server.enqueue(MockResponse.Builder().code(500).build())
+
+        assertEquals(null, client.sessionLive())
+    }
+
+    @Test
+    fun `a non-JSON answer says nothing about the session`() {
+        server.enqueue(json(200, "<html>not the portal</html>"))
+
+        assertEquals(null, client.sessionLive())
+    }
+
     private fun json(code: Int, body: String) =
         MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build()
 }

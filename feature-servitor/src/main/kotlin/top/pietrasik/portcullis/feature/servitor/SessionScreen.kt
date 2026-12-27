@@ -108,6 +108,7 @@ fun SessionScreen(
     metering: NetworkMetering,
     seen: SeenOutbox,
     uploads: Uploads,
+    sends: Sends,
     onOpenFiles: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -156,7 +157,9 @@ fun SessionScreen(
     // One stop at a time.
     var stopping by remember(sid) { mutableStateOf(false) }
     var forking by remember(sid) { mutableStateOf(false) }
-    var sending by remember(sid) { mutableStateOf(false) }
+    // Held by the app, not the screen: a send outlives the screen that started it.
+    val send = sends.forSid(sid)
+    val sending by send.sending
     // Bumped on each fork: a naming read started on the old branch is stale once it lands.
     var branch by remember(sid) { mutableIntStateOf(0) }
     var forkCancelled by remember(sid) { mutableStateOf(false) }
@@ -363,8 +366,7 @@ fun SessionScreen(
             sid = sid,
             running = running,
             busy = forking,
-            sending = sending,
-            onSendingChange = { sending = it },
+            send = send,
             prefill = prefill,
             onPrefill = { prefill = null },
             attached = attachedItems,
@@ -873,8 +875,7 @@ private fun Composer(
     sid: String,
     running: Boolean,
     busy: Boolean,
-    sending: Boolean,
-    onSendingChange: (Boolean) -> Unit,
+    send: Send,
     prefill: String?,
     onPrefill: () -> Unit,
     attached: List<String>,
@@ -888,7 +889,7 @@ private fun Composer(
     /** The answer started a run. */
     onStarted: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    val sending by send.sending
     var typed by rememberSaveable(sid) { mutableStateOf("") }
     var refused by remember(sid) { mutableStateOf<PollFailure?>(null) }
     var idle by remember(sid) { mutableStateOf(false) }
@@ -903,24 +904,17 @@ private fun Composer(
         }
     }
 
-    fun send(queue: Boolean) {
+    fun submit(queue: Boolean) {
         val text = typed.trim()
         val outgoing = attachedMessage(attached, text)
         if (sending || busy || outgoing.isEmpty()) return
-        onSendingChange(true)
         refused = null
         idle = false
         typed = ""
         // Optimistic: the row is on screen before the answer, so a `message_start` that
         // arrives first dedups against it rather than drawing the same words twice.
         val said = onSaid(outgoing)
-        scope.launch {
-            val answer = when {
-                queue -> api.followUp(sid, outgoing)
-                running -> api.steer(sid, outgoing)
-                else -> api.prompt(sid, outgoing)
-            }
-            onSendingChange(false)
+        val accepted = send.send(api, sid, queue, running, outgoing) { answer ->
             val failure = answer.failure
             if (failure?.isSessionGone == true) {
                 onSessionGone()
@@ -944,6 +938,11 @@ private fun Composer(
                 }
             }
         }
+        if (!accepted) {
+            // Not started: undo the optimistic row and the cleared field, as a refusal would.
+            onRetract(said)
+            typed = text
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -960,7 +959,7 @@ private fun Composer(
                     Text(stringResource(if (running) R.string.servitor_composer_running else R.string.servitor_composer_idle))
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send(queue = false) }),
+                keyboardActions = KeyboardActions(onSend = { submit(queue = false) }),
             )
             IconButton(onClick = onUpload) {
                 Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.servitor_upload))
@@ -968,10 +967,10 @@ private fun Composer(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
-                onClick = { send(queue = true) },
+                onClick = { submit(queue = true) },
                 enabled = running && !sending && !busy && (typed.isNotBlank() || attached.isNotEmpty()),
             ) { Text(stringResource(R.string.servitor_follow_up)) }
-            Button(onClick = { send(queue = false) }, enabled = !sending && !busy && (typed.isNotBlank() || attached.isNotEmpty())) {
+            Button(onClick = { submit(queue = false) }, enabled = !sending && !busy && (typed.isNotBlank() || attached.isNotEmpty())) {
                 Text(stringResource(if (running) R.string.servitor_steer else R.string.servitor_send))
             }
         }

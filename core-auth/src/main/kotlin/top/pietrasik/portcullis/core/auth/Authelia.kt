@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 
@@ -75,6 +76,16 @@ class Authelia(
         )
     }
 
+    /**
+     * Whether the portal still holds this session, or null when it could not be asked. Only a
+     * definite answer is evidence: a portal that did not reply has said nothing about the session.
+     */
+    fun sessionLive(): Boolean? {
+        val data = (send(api("state").get().build()) as? Reply.Ok)
+            ?.body?.optJSONObject("data") ?: return null
+        return Level.from(data.optInt("authentication_level")) == Level.TwoFactor
+    }
+
     fun firstFactor(username: String, password: String, keepMeLoggedIn: Boolean): LoginStep {
         val body = JSONObject()
             .put("username", username)
@@ -134,6 +145,9 @@ class Authelia(
         }
     } catch (io: IOException) {
         Reply.Down(io)
+    } catch (bad: JSONException) {
+        // A successful answer that is not JSON is no answer at all.
+        Reply.Down(IOException("portal answered non-JSON", bad))
     }
 
     private fun Reply.refusal(): LoginStep.Failed = when (this) {
