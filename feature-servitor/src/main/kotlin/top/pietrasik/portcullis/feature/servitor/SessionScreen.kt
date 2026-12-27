@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,8 +73,11 @@ import com.mikepenz.markdown.model.StreamingMarkdownState
 import com.mikepenz.markdown.model.markdownAnimations
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.mikepenz.markdown.model.rememberStreamingMarkdownState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.pietrasik.portcullis.core.network.NetworkMetering
@@ -406,36 +410,48 @@ internal class Panels {
 @Composable
 private fun TranscriptList(rows: List<Row>, panels: Panels, onNaming: (String) -> Unit, onFork: (String, String) -> Unit, busy: Boolean) {
     val list = rememberLazyListState()
-    var following by remember { mutableStateOf(true) }
+    val density = LocalDensity.current
+    val follow = remember(density) { Follow(with(density) { FollowLetGo.roundToPx() }) }
     // All rows' content size: any part grows without the row count moving, including a live
     // message behind a steer row, which the last row alone would miss.
     val content = rows.sumOf { row -> row.parts.sumOf { it.body.length + it.arguments.length + (it.result?.text?.length ?: 0) } }
-    LaunchedEffect(list) {
-        var seen = list.firstVisibleItemIndex
-        snapshotFlow { list.isScrollInProgress to list.firstVisibleItemIndex }.collect { (scrolling, now) ->
-            // Only a drag/fling counts as reading back; a taller viewport is the keyboard leaving.
-            if (scrolling) {
-                if (now < seen) following = false
-                seen = now
-            }
-        }
+    // One flow: the tail check lands with the baseline it re-baselines.
+    LaunchedEffect(list, follow) {
+        snapshotFlow {
+            val info = list.layoutInfo
+            Triple(
+                list.isScrollInProgress,
+                info.visibleItemsInfo.map { Visible(it.index, it.offset, it.size, info.mainAxisItemSpacing) },
+                !list.canScrollForward,
+            )
+        }.collect { (moving, visible, atTail) -> follow.moved(moving, visible, atTail) }
     }
-    LaunchedEffect(list) { snapshotFlow { list.canScrollForward }.collect { if (!it) following = true } }
     // Transcript height and a tick on any row's size, so the follow re-runs as the keyboard,
     // parsing and pictures change them.
     val height = remember { mutableIntStateOf(0) }
     var measured by remember { mutableIntStateOf(0) }
-    LaunchedEffect(rows.size, content, height.intValue, measured) {
-        if (!following || rows.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(rows.size, content, height.intValue, measured, follow) {
+        if (!follow.following || rows.isEmpty()) return@LaunchedEffect
         // A screen at a time, a frame apart, until the bottom or a drag up.
-        while (following) {
+        while (follow.following) {
+            // Wait out a scroll in progress: a Default scroll would be cancelled by it.
+            if (list.isScrollInProgress) {
+                withFrameNanos { }
+                continue
+            }
             val last = list.layoutInfo.visibleItemsInfo.lastOrNull() ?: break
             val viewport = list.layoutInfo.viewportEndOffset - list.layoutInfo.viewportStartOffset
             val below = if (last.index == rows.lastIndex) last.offset + last.size - viewport else viewport
             if (below <= 0) break
-            // Default priority yields to a drag already started.
             var moved = 0f
-            list.scroll(MutatePriority.Default) { moved = scrollBy(below.toFloat()) }
+            try {
+                list.scroll(MutatePriority.Default) { moved = scrollBy(below.toFloat()) }
+            } catch (e: CancellationException) {
+                // A drag starting in the gap above cancels this Default scroll, not the effect.
+                if (!currentCoroutineContext().isActive) throw e
+                withFrameNanos { }
+                continue
+            }
             if (moved <= 0f) break
             withFrameNanos { }
         }
@@ -684,6 +700,52 @@ private fun UserText(row: Row, part: Part, onFork: (String, String) -> Unit, bus
         }
     }
 }
+
+/** A visible item, snapshotted to plain values. */
+internal data class Visible(val index: Int, val offset: Int, val size: Int, val spacing: Int)
+
+internal class Follow(private val letGo: Int) {
+
+    var following = true
+        private set
+
+    private var visible: List<Visible> = emptyList()
+    private var back = 0
+
+    fun moved(moving: Boolean, visible: List<Visible>, atTail: Boolean) {
+        val from = this.visible
+        this.visible = visible
+        if (moving && from.isNotEmpty() && visible.isNotEmpty()) {
+            // The topmost item in both passes: its offset moves with the scroll and with any
+            // growth of items above it; its own growth and growth below it do not move it.
+            val delta = delta(from, visible)
+            if (delta != null) {
+                back = (back + delta).coerceAtLeast(0)
+                if (back >= letGo) following = false
+            }
+        }
+        if (atTail) {
+            following = true
+            back = 0
+        }
+    }
+
+    /** Scroll back since [from], or a bound on it when the windows no longer overlap. */
+    private fun delta(from: List<Visible>, to: List<Visible>): Int? {
+        val before = from.associateBy { it.index }
+        to.firstOrNull { it.index in before }?.let { return it.offset - before.getValue(it.index).offset }
+        return when {
+            // Above the old window: the gap below its last item.
+            to.last().index < from.first().index -> to.last().offset + to.last().size + to.last().spacing - from.first().offset
+            // Below the old window: the gap above its first item.
+            to.first().index > from.last().index -> to.first().offset - (from.last().offset + from.last().size + from.last().spacing)
+            else -> null
+        }
+    }
+}
+
+/** How far the transcript has to be scrolled back before the follow lets go: an inch. */
+private val FollowLetGo = 160.dp
 
 /** Part label: tap folds what is held, buys what is not. Mark only when held. */
 @Composable
